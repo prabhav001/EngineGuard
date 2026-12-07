@@ -1,0 +1,19 @@
+# data and generated artefacts
+data/*
+!data/README.md
+*.h5
+*.parquet
+mlruns/
+mlartifacts/
+artifacts/
+reports/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+mlflow.db

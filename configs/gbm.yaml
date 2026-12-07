@@ -1,0 +1,20 @@
+# LightGBM baseline on condition-corrected per-cycle features
+data:
+  path: data/N-CMAPSS_DS02-006.h5
+  every: 10            # keep every 10th second (1 Hz -> 0.1 Hz)
+features:
+  n_ref: 10            # first N cycles of each engine define its healthy reference
+  window: 5            # look-back window over cycles for rolling mean/slope
+target:
+  clip: null           # e.g. 60 to cap RUL; null = raw RUL
+model:
+  num_leaves: 15
+  learning_rate: 0.05
+  n_estimators: 400
+  min_child_samples: 10
+  subsample: 0.8
+  subsample_freq: 1
+  colsample_bytree: 0.8
+seed: 42
+mlflow:
+  experiment: engineguard
