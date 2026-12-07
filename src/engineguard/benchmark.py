@@ -6,7 +6,8 @@
 
 The protocol is identical for every model:
 
-- Split: cross-validation folds of dev engines (``cv.folds``), or train on all
+- Split: cross-validation folds of dev engines (``cv.folds``: a list of engine
+  groups, or ``loeo`` for leave-one-engine-out), or train on all
   dev engines and score test engines 11, 14 and 15 (``--final``, run once).
 - Anything fitted (scalers, healthy-reference models) uses training engines only.
 - Main metric: RMSE per flight cycle, on cycles after the reference period
@@ -86,7 +87,10 @@ def make_splits(path: str, cfg: dict, final: bool, any_units: bool) -> list[Spli
         test, _, _ = load(path, "test", cfg, None if any_units else TEST_UNITS)
         return [Split("test", dev, test, w_cols, s_cols, cfg)]
     splits = []
-    for k, fold in enumerate(cfg["cv"]["folds"]):
+    folds = cfg["cv"]["folds"]
+    if folds == "loeo":
+        folds = [[u] for u in sorted(dev["unit"].unique().tolist())]
+    for k, fold in enumerate(folds):
         held = dev["unit"].isin(fold)
         splits.append(Split(f"cv{k}", dev[~held].reset_index(drop=True),
                             dev[held].reset_index(drop=True), w_cols, s_cols, cfg))
@@ -195,6 +199,15 @@ def summarize_runs(preds: pd.DataFrame, runs: pd.DataFrame, final: bool) -> pd.D
     return out.reset_index()
 
 
+def per_engine(preds: pd.DataFrame) -> pd.DataFrame:
+    """Cycle RMSE per model and engine (mean over seeds), engines as columns."""
+    by = preds.groupby(["model", "unit", "seed"]).apply(
+        lambda g: rmse(g["RUL"], g["pred"]), include_groups=False)
+    table = by.groupby(["model", "unit"]).mean().unstack("unit")
+    table.columns = [f"engine {u}" for u in table.columns]
+    return table
+
+
 def to_markdown(summary: pd.DataFrame, final: bool) -> str:
     head = ["Model", "Family", "Cycle RMSE (mean ± sd over seeds)"]
     if final:
@@ -288,7 +301,14 @@ def main(argv=None) -> pd.DataFrame:
     preds.to_parquet(out / f"predictions_{stage}.parquet", index=False)
     runs_df.to_csv(out / f"runs_{stage}.csv", index=False)
     summary.to_csv(out / f"summary_{stage}.csv", index=False)
+    engines = per_engine(preds).loc[summary["model"]]
+    engines.to_csv(out / f"per_engine_{stage}.csv")
     md = to_markdown(summary, args.final)
+    head = ["Model", *engines.columns]
+    rows = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
+    rows += ["| " + " | ".join([m, *(f"{v:.2f}" for v in r)]) + " |"
+             for m, r in zip(engines.index, engines.to_numpy(), strict=True)]
+    md += "\nCycle RMSE per engine (mean over seeds):\n\n" + "\n".join(rows) + "\n"
     (out / f"summary_{stage}.md").write_text(md)
     print("\n" + md)
 

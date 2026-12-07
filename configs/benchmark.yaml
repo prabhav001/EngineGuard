@@ -7,8 +7,8 @@ features:              # Step 1 features (tabular models, residual inputs)
   window: 5
 target:
   clip: null
-cv:                    # dev-engine folds: train on four engines, score the other two
-  folds: [[2, 5], [10, 16], [18, 20]]
+cv:                    # leave-one-engine-out: train on five engines, score the sixth.
+  folds: loeo          # or a list of engine groups, e.g. [[2, 5], [10, 16], [18, 20]]
 seed: 42
 seeds: 3               # every model is trained with seeds 42, 43, 44
 sequence:              # shared by all deep models
