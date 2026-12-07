@@ -17,4 +17,11 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 mlflow.db
-results/
+# benchmark outputs: commit the small summary tables, never predictions or models
+results/**
+!results/**/
+!results/**/summary_*.md
+!results/**/summary_*.csv
+!results/**/per_engine_*.csv
+!results/**/runs_*.csv
+results/**/models/

@@ -228,6 +228,18 @@ def to_markdown(summary: pd.DataFrame, final: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+def dirty_note() -> str:
+    """Flag results produced from code that differs from the recorded commit."""
+    import subprocess
+
+    try:
+        out = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
+                                      text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return ""
+    return " (with uncommitted code changes)" if out.strip() else ""
+
+
 # ---------------------------------------------------------------------------- CLI
 def main(argv=None) -> pd.DataFrame:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
@@ -303,7 +315,13 @@ def main(argv=None) -> pd.DataFrame:
     summary.to_csv(out / f"summary_{stage}.csv", index=False)
     engines = per_engine(preds).loc[summary["model"]]
     engines.to_csv(out / f"per_engine_{stage}.csv")
-    md = to_markdown(summary, args.final)
+    data_sha = file_sha256(path)
+    commit = git_commit()
+    md = (f"# Benchmark: {'test engines' if args.final else 'cross-validation'}\n\n"
+          f"- Code: commit `{commit[:12]}`{dirty_note()}\n"
+          f"- Data: `{Path(path).name}`, SHA-256 `{data_sha[:16]}`\n"
+          f"- Config: `{args.config}`; seeds {seeds}; models: {', '.join(specs)}\n\n")
+    md += to_markdown(summary, args.final)
     head = ["Model", *engines.columns]
     rows = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     rows += ["| " + " | ".join([m, *(f"{v:.2f}" for v in r)]) + " |"
@@ -317,8 +335,8 @@ def main(argv=None) -> pd.DataFrame:
 
         mlflow.set_experiment(cfg["mlflow"]["experiment"])
         with mlflow.start_run(run_name=f"benchmark-{stage}"):
-            mlflow.log_params({"config": json.dumps(cfg), "data_sha256": file_sha256(path),
-                               "git_commit": git_commit(), "seeds": json.dumps(seeds)})
+            mlflow.log_params({"config": json.dumps(cfg), "data_sha256": data_sha,
+                               "git_commit": commit, "seeds": json.dumps(seeds)})
             for r in summary.itertuples():
                 mlflow.log_metric(f"{r.model}_cycle_rmse", r.cycle_rmse)
             mlflow.log_artifacts(str(out))
