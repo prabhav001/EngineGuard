@@ -37,3 +37,22 @@ def bootstrap_ci(y_true, y_pred, units, metric=rmse, n: int = 2000, seed: int = 
 
 def summarize(y_true, y_pred) -> dict[str, float]:
     return {"rmse": rmse(y_true, y_pred), "nasa_score": nasa_score(y_true, y_pred)}
+
+
+def paired_bootstrap_diff(y_true, pred_a, pred_b, units, metric=rmse, n: int = 2000,
+                          seed: int = 0):
+    """95% CI of metric(a) - metric(b) on the same rows, resampling whole engines.
+
+    An interval that excludes 0 means the gap between two models survives the
+    engine-to-engine variation; one that straddles 0 means it does not.
+    """
+    y_true, pred_a, pred_b, units = map(np.asarray, (y_true, pred_a, pred_b, units))
+    rng = np.random.default_rng(seed)
+    uniq = np.unique(units)
+    rows = {u: np.flatnonzero(units == u) for u in uniq}
+    diffs = []
+    for _ in range(n):
+        idx = np.concatenate([rows[u] for u in rng.choice(uniq, size=len(uniq), replace=True)])
+        diffs.append(metric(y_true[idx], pred_a[idx]) - metric(y_true[idx], pred_b[idx]))
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return float(lo), float(hi)

@@ -10,9 +10,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - name: Install
-        run: uv pip install --system -e ".[dev]"
+      - name: Install (CPU-only PyTorch keeps CI small)
+        run: |
+          uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --system -e ".[dev,deep]"
       - name: Lint
         run: ruff check .
-      - name: Tests (includes smoke training on synthetic data)
+      - name: Tests (includes smoke training and benchmark on synthetic data)
         run: pytest -q

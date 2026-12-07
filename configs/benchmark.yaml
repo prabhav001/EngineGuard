@@ -1,0 +1,42 @@
+# Every model, one protocol. See src/engineguard/benchmark.py for the rules.
+data:
+  path: data/N-CMAPSS_DS02-006.h5
+  every: 10            # keep every 10th second (1 Hz -> 0.1 Hz)
+features:              # Step 1 features (tabular models, residual inputs)
+  n_ref: 10
+  window: 5
+target:
+  clip: null
+cv:                    # dev-engine folds: train on four engines, score the other two
+  folds: [[2, 5], [10, 16], [18, 20]]
+seed: 42
+seeds: 3               # every model is trained with seeds 42, 43, 44
+sequence:              # shared by all deep models
+  length: 50           # readings per window (50 x 10 s = about 8 minutes of flight)
+  train_stride: 1      # every window end is in the training pool
+  eval_stride: 5
+  windows_per_epoch: 100000
+  epochs: 20
+  batch_size: 256
+  lr: 0.001
+  weight_decay: 0.0001
+  device: auto         # cuda, then mps, then cpu
+models:
+  cycle_only: {family: tabular, kind: cycle_only}
+  ridge: {family: tabular, kind: ridge, alpha: 10.0}
+  lightgbm:
+    family: tabular
+    kind: lightgbm
+    params: {num_leaves: 15, learning_rate: 0.05, n_estimators: 400, min_child_samples: 10,
+             subsample: 0.8, subsample_freq: 1, colsample_bytree: 0.8}
+  mlp: {family: deep, arch: mlp, hidden: 256, dropout: 0.1}
+  cnn: {family: deep, arch: cnn, filters: 10, kernel: 9, layers: 4, fc: 100, dropout: 0.1}
+  bilstm: {family: deep, arch: bilstm, hidden: 64, layers: 2, dropout: 0.1}
+  dilated_glu: {family: deep, arch: dilated_glu, channels: 64, dilations: [1, 2, 4, 8, 16],
+                kernel: 3, dropout: 0.1}
+  transformer: {family: deep, arch: transformer, d_model: 64, heads: 4, layers: 2, dropout: 0.1}
+  # The same CNN fed condition-corrected residuals instead of raw sensors:
+  cnn_residual: {family: deep, arch: cnn, inputs: residual, filters: 10, kernel: 9, layers: 4,
+                 fc: 100, dropout: 0.1}
+mlflow:
+  experiment: engineguard

@@ -4,16 +4,17 @@ Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS D
 prediction comes with a calibrated 90% interval and is served from a monitored, gated-retraining
 API.
 
-> **Status:** Week 1 of 4. The data pipeline, validation, condition-corrected features, LightGBM
-> baseline and evaluation harness are done. Next: 1D-CNN, conformal intervals (MAPIE), and the
-> MLOps layer (MLflow registry, FastAPI, Docker, drift monitoring).
+> **Status:** Steps 1 and 2 of 5 are coded. Data pipeline, validation, condition-corrected
+> features and evaluation harness (Step 1); a benchmark of nine models under one protocol
+> (Step 2). Next: conformal intervals (MAPIE) on the winning model, then the MLOps layer
+> (MLflow registry, FastAPI, Docker, drift monitoring).
 
 ## Quick start
 
 ```bash
 # 1. install (Python 3.10+)
 uv venv && source .venv/bin/activate
-uv pip install -e ".[dev]"
+uv pip install -e ".[dev,deep]"
 
 # 2. get the data: see data/README.md, then place data/N-CMAPSS_DS02-006.h5
 
@@ -22,6 +23,10 @@ python -m engineguard.train --config configs/gbm.yaml
 
 # 4. score the held-out engines 11, 14, 15 (do this once per model)
 python -m engineguard.train --config configs/gbm.yaml --final
+
+# 5. benchmark every model under the same protocol (CV on dev engines, then test once)
+python -m engineguard.benchmark --config configs/benchmark.yaml
+python -m engineguard.benchmark --config configs/benchmark.yaml --final
 
 # browse runs
 mlflow ui
@@ -46,19 +51,41 @@ python -m engineguard.train --data data/synthetic.h5 --any-units --no-mlflow --f
 - **No ground-truth leakage.** Health parameters (`T`), the health-state flag (`hs`) and virtual
   sensors are never inputs.
 
+## Benchmark protocol
+
+`engineguard.benchmark` trains every model in `configs/benchmark.yaml` the same way:
+
+| Family | Models | Input |
+| --- | --- | --- |
+| Baselines | `cycle_only` (flight count, no sensors), `ridge`, `lightgbm` | Step 1 per-flight features |
+| Sequence | `mlp`, `cnn`, `bilstm`, `dilated_glu`, `transformer` | Windows of 50 raw readings inside one flight |
+| Physics-informed | `cnn_residual` | The same windows, condition-corrected |
+
+- Same split, same seeds (3), same scoring rows for every model.
+- Main metric: RMSE per flight cycle on cycles after the 10-flight reference period, the moment
+  a maintenance decision is made. Window-level RMSE is reported too, for comparison with papers.
+- On the test engines: a 95% CI from resampling whole engines, and a paired CI of each model's
+  RMSE gap to the best one. A gap whose interval includes 0 is not a real difference.
+- Cost columns: trainable parameters, training time, single-prediction CPU latency.
+
 ## Results
 
-_Filled in after running on the real data._
+_Filled in after running on the real data (`results/summary_test.md`)._
 
-| Model | CV RMSE (cycles) | Test RMSE (95% CI) | Test NASA score | 90% interval coverage |
+| Model | CV RMSE (cycles) | Test RMSE (95% CI) | Gap to best (95% CI) | Test NASA score |
 | --- | --- | --- | --- | --- |
-| LightGBM, residual features | | | | |
+| | | | | |
+
+Published DS02 results use different windowing, sampling and RMSE units, so they are listed
+separately with each paper's protocol rather than mixed into this table.
 
 ## Layout
 
 ```text
 configs/            experiment configs (YAML)
 data/               gitignored; download instructions in data/README.md
-src/engineguard/    data, validate, features, evaluate, models/, train, synthetic
-tests/              unit tests, leakage test, smoke training on synthetic data
+src/engineguard/    data, validate, features, sequences, evaluate, train, benchmark, synthetic
+  models/           gbm, tabular (baselines), deep (sequence models), trainer
+tests/              unit tests, leakage and causality tests, smoke runs on synthetic data
+results/            gitignored; benchmark tables, predictions and trained models
 ```
