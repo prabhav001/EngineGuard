@@ -25,6 +25,7 @@ Writes ``runs.csv``, ``predictions.parquet``, ``summary.csv`` and ``summary.md``
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import time
 from pathlib import Path
@@ -231,6 +232,20 @@ def to_markdown(summary: pd.DataFrame, final: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
+def hardware(device=None) -> str:
+    """CPU, and the device the deep models trained on, for the results header."""
+    import platform
+
+    cpu = platform.processor() or platform.machine()
+    parts = [f"CPU {cpu} ({os.cpu_count()} threads), {platform.system()}"]
+    if device is not None:
+        import torch
+
+        name = torch.cuda.get_device_name(device) if device.type == "cuda" else device.type
+        parts.append(f"deep models on {name}, torch {torch.__version__}")
+    return "; ".join(parts)
+
+
 def dirty_note() -> str:
     """Flag results produced from code or configs that differ from the recorded commit.
 
@@ -338,7 +353,8 @@ def main(argv=None) -> pd.DataFrame:
     md = (f"# Benchmark: {'test engines' if args.final else 'cross-validation'}\n\n"
           f"- Code: commit `{commit[:12]}`{dirty_note()}\n"
           f"- Data: `{Path(path).name}`, SHA-256 `{data_sha[:16]}`\n"
-          f"- Config: `{args.config}`; seeds {seeds}; models: {', '.join(specs)}\n\n")
+          f"- Config: `{args.config}`; seeds {seeds}; models: {', '.join(specs)}\n"
+          f"- Hardware: {hardware(device)}\n\n")
     md += to_markdown(summary, args.final)
     head = ["Model", *engines.columns]
     rows = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
