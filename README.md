@@ -14,6 +14,10 @@ API.
 ```bash
 # 1. install (Python 3.10+)
 uv venv && source .venv/bin/activate
+# uv environments have no pip: always install with `uv pip`, never plain `pip`
+# (plain `pip` installs into whichever Python is first on PATH, not this .venv).
+# PyTorch: CPU build below; for an NVIDIA GPU use the CUDA command from pytorch.org
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu
 uv pip install -e ".[dev,deep]"
 
 # 2. get the data: see data/README.md, then place data/N-CMAPSS_DS02-006.h5

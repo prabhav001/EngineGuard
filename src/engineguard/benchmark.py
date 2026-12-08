@@ -285,7 +285,7 @@ def main(argv=None) -> pd.DataFrame:
         except ImportError:
             raise SystemExit(
                 "The deep models need PyTorch, an optional extra. Install it with:\n"
-                "  pip install -e \".[dev,deep]\"\n"
+                "  uv pip install -e \".[dev,deep]\"\n"
                 "For an NVIDIA GPU, first install the CUDA build of torch "
                 "(https://pytorch.org/get-started/locally/).\n"
                 "Or run only the tabular models: --models cycle_only,ridge,lightgbm"
