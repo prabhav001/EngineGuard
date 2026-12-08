@@ -232,12 +232,17 @@ def to_markdown(summary: pd.DataFrame, final: bool) -> str:
 
 
 def dirty_note() -> str:
-    """Flag results produced from code that differs from the recorded commit."""
+    """Flag results produced from code or configs that differ from the recorded commit.
+
+    Only code paths count: staging or deleting files under results/ is not a code change.
+    """
     import subprocess
 
     try:
-        out = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
-                                      text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no", "--",
+             "src", "configs", "pyproject.toml"],
+            text=True, stderr=subprocess.DEVNULL)
     except Exception:
         return ""
     return " (with uncommitted code changes)" if out.strip() else ""
