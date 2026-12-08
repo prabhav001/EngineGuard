@@ -25,8 +25,8 @@ Writes ``runs.csv``, ``predictions.parquet``, ``summary.csv`` and ``summary.md``
 from __future__ import annotations
 
 import argparse
-import os
 import json
+import os
 import time
 from pathlib import Path
 
