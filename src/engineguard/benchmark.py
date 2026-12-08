@@ -173,10 +173,12 @@ def summarize_runs(preds: pd.DataFrame, runs: pd.DataFrame, final: bool) -> pd.D
     predictions per seed, then averaged over seeds."""
     per_seed = preds.groupby(["model", "seed"]).apply(
         lambda g: pd.Series({"rmse": rmse(g["RUL"], g["pred"]),
-                             "nasa": nasa_score(g["RUL"], g["pred"]), "n": len(g)}),
+                             "nasa": nasa_score(g["RUL"], g["pred"]),
+                             "bias": float((g["pred"] - g["RUL"]).mean()), "n": len(g)}),
         include_groups=False).reset_index()
     agg = per_seed.groupby("model").agg(cycle_rmse=("rmse", "mean"), cycle_rmse_sd=("rmse", "std"),
-                                        nasa=("nasa", "mean"), n_cycles=("n", "first"))
+                                        nasa=("nasa", "mean"), bias=("bias", "mean"),
+                                        n_cycles=("n", "first"))
     cost = runs.groupby("model").agg(
         family=("family", "first"), window_rmse=("window_rmse", "mean"),
         params=("params", "first"), train_s=("train_s", "mean"),
@@ -212,7 +214,8 @@ def to_markdown(summary: pd.DataFrame, final: bool) -> str:
     head = ["Model", "Family", "Cycle RMSE (mean ± sd over seeds)"]
     if final:
         head += ["95% CI (engines resampled)", "RMSE gap to best, 95% CI"]
-    head += ["NASA score", "Window RMSE", "Parameters", "Train s", "CPU ms / prediction"]
+    head += ["Bias (+ = late)", "NASA score", "Window RMSE", "Parameters", "Train s",
+             "CPU ms / prediction"]
     lines = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     for r in summary.itertuples():
         row = [r.model, r.family, f"{r.cycle_rmse:.2f} ± {r.cycle_rmse_sd:.2f}"]
@@ -220,7 +223,7 @@ def to_markdown(summary: pd.DataFrame, final: bool) -> str:
             row.append(f"{r.ci_lo:.2f} to {r.ci_hi:.2f}")
             row.append("best" if np.isnan(getattr(r, "delta_lo", np.nan))
                        else f"{r.delta_lo:+.2f} to {r.delta_hi:+.2f}")
-        row += [f"{r.nasa:.0f}",
+        row += [f"{r.bias:+.2f}", f"{r.nasa:.0f}",
                 "–" if np.isnan(r.window_rmse) else f"{r.window_rmse:.2f}",
                 "–" if np.isnan(r.params) else f"{int(r.params):,}",
                 f"{r.train_s:.1f}", f"{r.latency_ms:.2f}"]
