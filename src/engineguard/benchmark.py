@@ -269,7 +269,8 @@ def main(argv=None) -> pd.DataFrame:
     p.add_argument("--config", default="configs/benchmark.yaml")
     p.add_argument("--data", help="override data.path")
     p.add_argument("--final", action="store_true", help="train on dev, score test engines once")
-    p.add_argument("--models", help="comma-separated subset of the configured models")
+    p.add_argument("--models", nargs="+",
+                   help="subset of the configured models, comma- or space-separated")
     p.add_argument("--seeds", type=int, help="override the number of seeds")
     p.add_argument("--epochs", type=int, help="override sequence.epochs (quick checks)")
     p.add_argument("--device", help="auto, cpu, cuda or mps")
@@ -287,10 +288,12 @@ def main(argv=None) -> pd.DataFrame:
     seeds = [cfg["seed"] + i for i in range(n_seeds)]
     specs = cfg["models"]
     if args.models:
-        unknown = set(args.models.split(",")) - set(specs)
+        # "a,b", "a b" and PowerShell's unquoted a,b (which arrives as "a b") all work
+        wanted = [m for arg in args.models for m in arg.split(",") if m]
+        unknown = set(wanted) - set(specs)
         if unknown:
             raise SystemExit(f"unknown models {sorted(unknown)}; configured: {sorted(specs)}")
-        specs = {m: specs[m] for m in args.models.split(",")}
+        specs = {m: specs[m] for m in wanted}
     clip, n_ref = cfg["target"]["clip"], cfg["features"]["n_ref"]
 
     device = None
