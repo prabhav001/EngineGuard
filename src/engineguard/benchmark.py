@@ -280,6 +280,16 @@ def main(argv=None) -> pd.DataFrame:
 
     device = None
     if any(s["family"] == "deep" for s in specs.values()):
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            raise SystemExit(
+                "The deep models need PyTorch, an optional extra. Install it with:\n"
+                "  pip install -e \".[dev,deep]\"\n"
+                "For an NVIDIA GPU, first install the CUDA build of torch "
+                "(https://pytorch.org/get-started/locally/).\n"
+                "Or run only the tabular models: --models cycle_only,ridge,lightgbm"
+            ) from None
         from engineguard.models.trainer import pick_device
 
         device = pick_device(args.device or seq_cfg.get("device", "auto"))
