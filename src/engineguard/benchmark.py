@@ -145,7 +145,8 @@ def run_deep(spec: dict, seed: int, split: Split, seq_cfg: dict, device, log):
     if len(tr) == 0 or len(ev) == 0:
         raise ValueError(f"no windows of length {length}: flights are too short at "
                          f"data.every={split.cfg['data']['every']}")
-    hp = _hparams(spec, ("family", "arch", "inputs"))
+    hp = _hparams(spec, ("family", "arch", "inputs", "lr", "weight_decay"))
+    seq_cfg = {**seq_cfg, **{k: spec[k] for k in ("lr", "weight_decay") if k in spec}}
     torch.manual_seed(seed)
     model = build(spec["arch"], len(cols), length, **hp)
     y_scale = float(df_tr["RUL"].max()) or 1.0
