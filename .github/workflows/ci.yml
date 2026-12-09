@@ -18,3 +18,33 @@ jobs:
         run: ruff check .
       - name: Tests (includes smoke training and benchmark on synthetic data)
         run: pytest -q
+
+  docker:
+    # Build the serving image and ask a running container for /health. The model is a tiny one
+    # trained on the synthetic file, so CI never needs the real data.
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Make a smoke bundle on synthetic data
+        run: |
+          uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --system -e ".[dev,deep]"
+          python -m engineguard.synthetic data/synthetic.h5
+          python -m engineguard.registry --config configs/smoke.yaml --data data/synthetic.h5 \
+            --any-units --fit-units 2 5 --calib-units 10 --no-register --out artifacts/champion.pt
+      - name: Build the image
+        run: docker build -t engineguard .
+      - name: Serve the bundle and hit /health
+        run: |
+          docker run -d --name api -p 8000:8000 -v "$PWD/artifacts:/models:ro" \
+            -e ENGINEGUARD_BUNDLE=/models/champion.pt engineguard
+          curl --fail --retry 40 --retry-connrefused --retry-delay 3 http://localhost:8000/health
+          curl --fail http://localhost:8000/model | head -c 300
+      - name: Show the image size
+        if: always()
+        run: docker image ls engineguard
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs api

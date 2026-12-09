@@ -154,6 +154,17 @@ Both outcomes are in `results/retrain/`:
 Two gates were loosened after retraining with four seeds showed their scores move by about 5% on
 their own; the reasoning is in `docs/DECISIONS.md`.
 
+## Run it in containers
+
+```bash
+python -m engineguard.registry --no-register     # writes artifacts/champion.pt (needs the data)
+docker compose up --build                        # MLflow, registration, then the API on :8000
+curl http://localhost:8000/health
+```
+
+Not yet verified on a machine with Docker: the image has never been built here, so its size (the
+build guide targets under 1 GB) is unmeasured. CI builds it and checks `/health` on every push.
+
 ## Layout
 
 ```text

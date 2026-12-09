@@ -330,7 +330,30 @@ loosened rules haven't become useless.
 **Promotion** registers the challenger as a new MLflow version and moves the `champion` alias to it,
 so the API serves it at the next start. **Rejection** leaves the alias alone.
 
-## 12. Running it
+## 12. Packaging: Docker, compose and CI
+
+**Docker** packages the service with everything it needs (Python, PyTorch, our code) into an
+**image**, so it runs the same on any machine. The `Dockerfile` is *multi-stage*: the first stage
+installs everything, the second copies only the finished environment into a small clean image,
+which keeps it lean. It runs as a normal user, not root, which limits the damage if something goes
+wrong, and it installs the CPU build of PyTorch because the default one drags in gigabytes of GPU
+libraries a server without a GPU can't use.
+
+The model is deliberately **not baked into the image**. A model changes often and the image
+rarely, so the model is supplied when the container starts.
+
+**Docker Compose** starts several containers together (`docker-compose.yml`):
+
+1. `mlflow`: the registry server.
+2. `register`: runs once, putting the bundle file in the registry under the alias `champion`.
+3. `api`: starts after step 2 and serves whatever `champion` points to.
+
+**CI** (GitHub Actions, `.github/workflows/ci.yml`) runs on every push. The `test` job runs the
+linter and the tests. The `docker` job builds the image, trains a tiny model on the synthetic
+data (so CI never needs the real 2 GB file), starts a container with it and checks `/health`
+answers.
+
+## 13. Running it
 
 ```bash
 python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
@@ -358,6 +381,7 @@ Results go to `results/` (or `--out`). Only the small summary tables are committ
 - **Coverage**: the share of true values that fall inside the predicted interval.
 - **Bootstrap**: re-sampling your data many times to see how much a score would vary.
 - **Cross-validation**: rotating which part of the data is held out, to compare models fairly.
+- **Container / image**: a running packaged program / the packaged program it is started from.
 - **Drift**: the inputs a model receives no longer look like the ones it was trained on.
 - **Champion / challenger**: the model being served / a new model trying to replace it.
 - **Epoch**: one pass of training over the chosen examples.

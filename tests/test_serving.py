@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import yaml
@@ -100,3 +102,25 @@ def test_smoke_test_gate_passes_for_a_working_model_and_fails_for_a_broken_one(p
     assert ok and "passed" in note
     bad, note = smoke_test(predictor, np.asarray(flight)[:, :-1])   # wrong number of channels
     assert not bad and "failed" in note
+
+
+def test_registry_can_register_an_existing_bundle_and_move_the_champion_alias(
+        predictor, tmp_path, monkeypatch):
+    import mlflow
+    import torch
+    from mlflow import MlflowClient
+
+    from engineguard import registry
+
+    monkeypatch.chdir(tmp_path)                       # keeps mlruns/ out of the repo
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
+    bundle_path = tmp_path / "champion.pt"
+    torch.save(predictor.bundle, bundle_path)
+    cfg = yaml.safe_load(open(Path(__file__).parents[1] / "configs" / "smoke.yaml"))
+    (tmp_path / "smoke.yaml").write_text(yaml.safe_dump(cfg))
+    registry.main(["--config", str(tmp_path / "smoke.yaml"), "--from-bundle", str(bundle_path)])
+    registry.main(["--config", str(tmp_path / "smoke.yaml"), "--from-bundle", str(bundle_path)])
+    mv = MlflowClient().get_model_version_by_alias(registry.MODEL_NAME, "champion")
+    assert int(mv.version) == 2                        # the alias moved to the newest version
+    model = mlflow.pyfunc.load_model(f"models:/{registry.MODEL_NAME}@champion")
+    assert model.unwrap_python_model().predictor.columns == predictor.columns

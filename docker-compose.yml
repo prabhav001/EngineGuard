@@ -1,0 +1,53 @@
+# docker compose up
+#
+# 1. mlflow    the tracking server and model registry (data kept in the `mlflow-data` volume)
+# 2. register  one-shot: puts ./artifacts/champion.pt in the registry under the alias `champion`
+# 3. api       serves models:/engineguard-rul@champion on http://localhost:8000
+#
+# Make the bundle first, on a machine with the data:
+#   python -m engineguard.registry --no-register      # writes artifacts/champion.pt
+services:
+  mlflow:
+    build: .
+    command: >
+      python -m mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --serve-artifacts --artifacts-destination /mlflow/artifacts
+      --allowed-hosts "mlflow:5000,localhost:5000,127.0.0.1:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    user: "0:0"   # the named volume is created root-owned
+
+  register:
+    build: .
+    command: python -m engineguard.registry --from-bundle /models/champion.pt
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./artifacts:/models:ro
+      - ./configs:/home/app/configs:ro
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      ENGINEGUARD_MODEL_URI: models:/engineguard-rul@champion
+    ports:
+      - "8000:8000"
+    depends_on:
+      register:
+        condition: service_completed_successfully
+
+volumes:
+  mlflow-data:

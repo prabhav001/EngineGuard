@@ -2,6 +2,7 @@
 
     python -m engineguard.registry --model cnn                 # build + log + alias @champion
     python -m engineguard.registry --model cnn --no-register   # build the bundle file only
+    python -m engineguard.registry --from-bundle artifacts/champion.pt   # register a bundle only
 
 Split (fixed in advance, not chosen by looking at test scores): the point model is fitted on
 development engines 2, 5, 10, 16 and calibrated on 18 and 20, like one calibration pair in
@@ -124,6 +125,9 @@ def main(argv=None) -> None:
     p.add_argument("--device", help="auto, cpu, cuda or mps")
     p.add_argument("--any-units", action="store_true", help="skip the DS02 unit checks (tests)")
     p.add_argument("--no-register", action="store_true", help="only write the bundle file")
+    p.add_argument("--from-bundle", help="register this existing bundle; no data, no training")
+    p.add_argument("--fit-units", type=int, nargs="+", default=list(FIT_UNITS))
+    p.add_argument("--calib-units", type=int, nargs="+", default=list(CALIB_UNITS))
     p.add_argument("--out", default="artifacts/champion.pt")
     args = p.parse_args(argv)
 
@@ -132,13 +136,18 @@ def main(argv=None) -> None:
     from engineguard.models.trainer import pick_device
 
     cfg = yaml.safe_load(Path(args.config).read_text())
+    if args.from_bundle:
+        bundle = torch.load(args.from_bundle, map_location="cpu", weights_only=False)
+        version = register(Path(args.from_bundle), bundle["meta"], cfg)
+        print(f"registered {MODEL_NAME} version {version} @champion")
+        return
     seq_cfg = dict(cfg["sequence"])
     if args.epochs:
         seq_cfg["epochs"] = args.epochs
     device = pick_device(args.device or seq_cfg.get("device", "auto"))
     seed = args.seed if args.seed is not None else cfg["seed"]
     bundle = build_bundle(cfg, seq_cfg, args.model, args.data or cfg["data"]["path"], seed,
-                          device, args.any_units)
+                          device, args.any_units, tuple(args.fit_units), tuple(args.calib_units))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(bundle, out)

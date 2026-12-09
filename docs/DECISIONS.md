@@ -188,10 +188,6 @@ By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8%
 - **Docker is not installed on this machine**, so the Dockerfile can be written but not built or
   tested here.
 
-### Not done yet in Step 4
-
-Docker files, extra CI checks, and a public demo.
-
 ## 2026-12-09: Step 4 (part 2), drift monitoring
 
 Code: `src/engineguard/drift.py`; replay table in `results/drift/`; chart
@@ -295,6 +291,42 @@ the gates were failing on noise, so we measured the noise before touching them:
   reseeded clone), not real retraining on new data, since no new data exists here.
 - The champion is now **v3**. The drift reference and threshold in its bundle are the same recipe
   as v2.
+
+## 2026-12-09: Step 4 (part 4), Docker, compose and CI
+
+Files: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `configs/smoke.yaml`, a `docker` job
+in `.github/workflows/ci.yml`, and `registry --from-bundle`.
+
+### What was and was not verified
+
+**Docker is not installed on this machine, so the image has never been built here.**
+
+| Piece | Status |
+| --- | --- |
+| The registry, API and bundle logic inside the image | Tested (unit tests, and a live run) |
+| Serving a bundle through `ENGINEGUARD_BUNDLE`, as the CI job does | Run locally: `/health` answered |
+| The compose flow: MLflow server, register the bundle over HTTP, API loads `@champion` | Simulated with three local processes (no containers): it worked |
+| The `Dockerfile` and `docker-compose.yml` as written | **Not built or run** |
+| Image size under 1 GB (the build guide's target) | **Unknown.** PyTorch (CPU) plus MLflow may well exceed it; measure on a machine with Docker |
+| The CI `docker` job | **Has not run yet**; it will on the first push to GitHub |
+
+### Decisions
+
+- **The model is mounted, not baked in** (`ENGINEGUARD_BUNDLE` or the MLflow alias).
+- **`registry --from-bundle`** registers an existing bundle with no data and no training, so a
+  fresh container can load a champion. The compose `register` job uses it. Registered models
+  keep working across machines because the MLflow server stores artifacts itself
+  (`--serve-artifacts`); a local registry stores absolute file paths that only work on the machine
+  that made them.
+- **The MLflow server lists its allowed host names explicitly** (`mlflow:5000`, localhost) in
+  place of `*`. By default it rejects the host name containers use for each other.
+- **CI trains on synthetic data with `configs/smoke.yaml`** (one epoch, tiny). Its model is
+  meaningless; it only proves the service starts and answers.
+
+### Not done yet in Step 4
+
+A public demo. It needs a hosting account and a place to deploy, which is your decision; see the
+README.
 
 ### Still undecided
 

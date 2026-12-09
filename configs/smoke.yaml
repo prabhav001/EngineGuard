@@ -1,0 +1,28 @@
+# Tiny settings for CI and checks on the synthetic file (python -m engineguard.synthetic).
+# Not for real results: one epoch, short windows, flights of 60 rows (no downsampling).
+data:
+  path: data/synthetic.h5
+  every: 1
+features: {n_ref: 10, window: 5}
+target: {clip: null}
+cv: {folds: loeo}
+seed: 42
+seeds: 1
+sequence:
+  length: 20
+  train_stride: 1
+  eval_stride: 5
+  windows_per_epoch: 512
+  epochs: 1
+  batch_size: 64
+  lr: 0.001
+  weight_decay: 0.0001
+  device: cpu
+models:
+  lightgbm:
+    family: tabular
+    kind: lightgbm
+    params: {num_leaves: 15, learning_rate: 0.05, n_estimators: 50, min_child_samples: 10}
+  cnn: {family: deep, arch: cnn, filters: 10, kernel: 9, layers: 4, fc: 100, dropout: 0.1}
+mlflow:
+  experiment: engineguard-smoke
