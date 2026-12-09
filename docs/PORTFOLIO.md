@@ -34,8 +34,8 @@ Pick the version that matches the job description.
 > calibrated on development engines only, and gated retraining (accuracy, safety, calibration,
 > contract) that rejected an under-trained challenger and promoted an equivalent one.
 
-*Source: `results/drift/`, `results/retrain/`. Add "with a CI pipeline that builds the Docker
-image" only once the GitHub Actions run is green.*
+*Source: `results/drift/`, `results/retrain/`. The CI pipeline (lint, tests, Docker image build
+and a `/health` check) is green, so you can mention it.*
 
 ### What not to claim
 
@@ -43,7 +43,10 @@ image" only once the GitHub Actions run is green.*
   and 15, but coverage was worst on engine 11 (see the chart in the README).
 - **Do not say the best model is the transformer.** Five models are statistically tied.
 - **Do not say it beats published results.** The protocols differ (`docs/LITERATURE.md`).
-- **Do not say the Docker image is under 1 GB** until you have built it and measured.
+- **Do not say the Docker image is under 1 GB** until you have read its size from the CI log
+  ("Show the image size") and it is.
+- **Do not say `docker compose up` was tested in containers.** Its logic was simulated; CI tests
+  the image, not compose.
 
 ## Interview questions, with answers from this project
 
@@ -120,5 +123,6 @@ the under-trained model's RMSE interval still included 0).
 
 **What is the weakest part of this project?**
 Three test engines. Every interval is wide and "which model is best" cannot be answered with
-this data. Also: one seed for the conformal study, an unmeasured Docker image, and a CI pipeline
-that was failing until I fixed its install step.
+this data. Also: one seed for the conformal study, a Docker image whose size is not recorded, a compose
+file never run in containers, and a CI pipeline that failed on every push until I fixed its
+install step and then its health check.

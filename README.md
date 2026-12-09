@@ -9,7 +9,7 @@ it is, notices when inputs look unusual, and refuses to promote a worse model", 
 honestly where each of those did not work.
 
 **Status:** all five steps are built. Not done: a public demo (needs a hosting account) and
-a measured Docker image size (no Docker on the development machine). See
+a recorded Docker image size (no Docker on the development machine; CI builds the image). See
 `docs/DECISIONS.md` for what is and is not verified.
 
 > **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch.
@@ -194,8 +194,10 @@ docker compose up --build                        # MLflow, registration, then th
 curl http://localhost:8000/health
 ```
 
-Not yet verified on a machine with Docker: the image has never been built here, so its size (the
-build guide targets under 1 GB) is unmeasured. CI builds it and checks `/health` on every push.
+CI builds the image and checks that a container answers `/health` on every push (green).
+Not verified: the `docker compose` flow itself has never been run in containers (it was simulated
+with local processes), and the image size (the build guide targets under 1 GB) is printed in the
+CI log but not recorded here.
 
 ## What did not work
 
@@ -215,7 +217,9 @@ Kept here on purpose: each of these changed what the project claims.
 - **The first retraining gates rejected an identical model.** Seed noise moves the NASA score
   by about 5%, so two gates were loosened. This is recorded as a judgement call.
 - **The runtime estimate was 3x off** (15 minutes predicted, 52 taken).
-- **CI was failing on every push** until its install step was fixed.
+- **CI was failing on every push** until its install step was fixed, and its Docker job
+  failed once more because `curl --retry` does not retry the connection resets Docker's port
+  mapping produces while the server starts.
 
 ## Reproduce
 

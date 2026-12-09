@@ -299,16 +299,17 @@ in `.github/workflows/ci.yml`, and `registry --from-bundle`.
 
 ### What was and was not verified
 
-**Docker is not installed on this machine, so the image has never been built here.**
+**Docker is not installed on this machine, so the image was never built here.** It is built on GitHub's CI, where the job is now green (see the table).
 
 | Piece | Status |
 | --- | --- |
 | The registry, API and bundle logic inside the image | Tested (unit tests, and a live run) |
 | Serving a bundle through `ENGINEGUARD_BUNDLE`, as the CI job does | Run locally: `/health` answered |
 | The compose flow: MLflow server, register the bundle over HTTP, API loads `@champion` | Simulated with three local processes (no containers): it worked |
-| The `Dockerfile` and `docker-compose.yml` as written | **Not built or run** |
-| Image size under 1 GB (the build guide's target) | **Unknown.** PyTorch (CPU) plus MLflow may well exceed it; measure on a machine with Docker |
-| The CI `docker` job | **Has not run yet**; it will on the first push to GitHub |
+| The `Dockerfile` | Built on CI; a container started from it with a mounted bundle answers `/health` and `/model` (green on commit `b85620d`) |
+| `docker-compose.yml` | **Not run.** Only its logic was simulated; the CI job does not use compose |
+| Image size under 1 GB (the build guide's target) | **Not recorded.** CI prints it in the step "Show the image size"; read it there and write it in the README |
+| The CI `docker` job | Failed once, then passed. The failure was in the CI step, not the image: `curl --retry` does not retry the connection resets Docker's port mapping gives while the server starts, so `--retry-all-errors` was added. The container logs were not readable to us (they need repo admin rights), so that cause is inferred from the fix working |
 
 ### Decisions
 
