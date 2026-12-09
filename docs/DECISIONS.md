@@ -113,6 +113,54 @@ judgement call and is easy to change, since the interval code in the next step w
 Checked against the THGNN paper: see `docs/LITERATURE.md`. Short version: the numbers we had
 were right, but the paper doesn't give enough protocol detail for a head-to-head comparison.
 
+## 2026-12-09: Step 3, conformal intervals
+
+Model wrapped: `cnn` (the pick from the previous section), plus LightGBM for comparison. One
+seed (42); the spread we report is across the 15 calibration pairs of engines. Target: 90%.
+Code: `src/engineguard/conformal.py`; tables in `results/conformal/`; fan plots in `docs/figures/`.
+
+### Results (test engines 11, 14, 15)
+
+| Method | Coverage | Range over pairs | Mean width (cycles) |
+| --- | --- | --- | --- |
+| `cnn_split` | 92.7% | 80.2% to 98.3% | 21.6 |
+| `cnn_mondrian_rul` | 86.6% | 70.3% to 100.0% | 16.3 |
+| `lgbm_split` | 83.8% | 68.6% to 99.4% | 22.3 |
+| `lgbm_cqr` | 70.7% | 28.5% to 98.3% | 22.8 |
+
+Per engine for `cnn_split`: engine 11 82.2%, engine 14 94.4%, engine 15 99.8%.
+By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8% for 40+.
+
+### What we learned
+
+- **The guide predicted failure on engines 14 and 15. We found the opposite.** Engines 14 and 15
+  (different flight classes from the calibration engines) are covered well. The worst engine is
+  11, which has the *same* class as every calibration engine. A likely reason: coverage follows
+  how hard an engine is for the model (engine 11's cycle RMSE is 7.9; engine 15's is 2.4), not
+  how different its flight profile is. This is an explanation we haven't tested.
+- **A fixed-width band is wasteful near failure and too narrow early in life.** It covers 100%
+  at RUL 0 to 20 but 80.8% at 40+, because early-life errors are bigger.
+- **The Mondrian fix evens that out but costs overall coverage.** Grouping by predicted RUL
+  makes the band 6 cycles wide near failure and 29 early on, and coverage by true-RUL group
+  becomes 85%, 85% and 90%. But overall coverage drops from 92.7% to 86.6% and engine 11 falls
+  to 64.5%. The trade-off is real: honest, adaptive widths, but under the 90% target.
+- **The flight-class Mondrian split was tried first and abandoned.** All six development engines
+  are class 3, so classes 1 and 2 have no calibration flights. See `docs/GUIDE.md`, section 8.
+- **CQR did worst (70.7%).** Quantile models trained on only 4 engines don't transfer well; on
+  one pair engine 11 was covered only 6% of the time. On held-out development engines, CQR also
+  ranged from 29% to 97%. It's a fragile method with this little data.
+- **Single-pair numbers mislead.** The coverage of one calibration pair ranges from 80% to 98%
+  for `cnn_split`, which is why we ran all 15.
+
+### Caveats
+
+- Coverage numbers come from 172 flights on 3 engines. The conclusions about *which* engine
+  fails are based on very few engines.
+- One seed. Averaging the network over more seeds would change the point predictions, not the
+  method.
+- "Calibrated on 2 engines" is deliberately small; the real system will calibrate on all 6.
+
 ### Still undecided
 
 - Whether to test the engine-15 explanation above, or move on.
+- Whether to accept the 86.6% of `cnn_mondrian_rul` for adaptive widths, or keep the fixed band.

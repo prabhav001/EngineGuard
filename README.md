@@ -4,10 +4,10 @@ Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS D
 prediction comes with a calibrated 90% interval and is served from a monitored, gated-retraining
 API.
 
-> **Status:** Steps 1 and 2 of 5 are done. Data pipeline, validation, condition-corrected
+> **Status:** Steps 1 to 3 of 5 are done. Data pipeline, validation, condition-corrected
 > features and evaluation harness (Step 1); a benchmark of nine models under one protocol
-> (Step 2). Next: conformal intervals (MAPIE) on the winning model, then the MLOps layer
-> (MLflow registry, FastAPI, Docker, drift monitoring).
+> (Step 2); conformal 90% intervals (Step 3). Next: the MLOps layer (MLflow registry, FastAPI,
+> Docker, drift monitoring).
 
 > **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch, and
 > `docs/DECISIONS.md` records what was decided and why.
@@ -100,6 +100,28 @@ engines 11, 14, 15, scored once. Full tables: `results/combined/`.
 
 Published DS02 results use different windowing, sampling and RMSE units, so they are listed
 separately with each paper's protocol (`docs/LITERATURE.md`) rather than mixed into this table.
+
+## Prediction intervals
+
+90% conformal intervals (MAPIE) around the `cnn`, fitted on 4 development engines and calibrated
+on 2, repeated over all 15 pairs, scored on test engines 11, 14, 15. Tables in
+`results/conformal/`.
+
+| Method | Coverage (target 90%) | Range over 15 pairs | Mean width (cycles) |
+| --- | --- | --- | --- |
+| `cnn_split` (fixed width) | 92.7% | 80.2% to 98.3% | 21.6 |
+| `cnn_mondrian_rul` (width by predicted RUL) | 86.6% | 70.3% to 100.0% | 16.3 |
+| `lgbm_split` | 83.8% | 68.6% to 99.4% | 22.3 |
+| `lgbm_cqr` | 70.7% | 28.5% to 98.3% | 22.8 |
+
+![Fan plot: true RUL, prediction and 90% band per test engine](docs/figures/fan_cnn_split.png)
+
+- Where the guarantee fails: engine 11 (82% for `cnn_split`) is worst, not the engines with
+  different flight classes (14: 94%, 15: 99.8%). A fixed band covers 100% near failure but only
+  81% when RUL is 40 or more.
+- A per-flight-class fix is impossible here: all six development engines are class 3.
+- Grouping by predicted RUL makes the band adaptive (6 cycles near failure, 29 early) but
+  coverage falls under the target. Details in `docs/DECISIONS.md`.
 
 ## Layout
 

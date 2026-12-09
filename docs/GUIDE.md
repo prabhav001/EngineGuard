@@ -183,12 +183,61 @@ mean. Two lessons from this benchmark:
   worst test score. This is why we compare on held-out engines and report intervals, and
   don't trust one number.
 
-## 8. Running it
+## 8. Uncertainty: conformal prediction intervals (`conformal.py`)
+
+A model that says "37 flights left" is hiding something: how sure is it? An airline needs
+"between 28 and 46 flights, 90% sure". That range is a **prediction interval**.
+
+**Conformal prediction** builds one around any model, with a clear recipe:
+
+1. Train the model on some engines.
+2. Take **other engines the model never saw** (the **calibration set**) and measure how wrong it
+   was on each flight: the *error* is `|prediction - truth|`.
+3. Find the error size that 90% of those flights stayed under, say 10.5 cycles.
+4. For any new prediction, report `prediction +/- 10.5`.
+
+If new engines behave like the calibration engines, about 90% of the true values land inside.
+That is **coverage**, and 90% is the *target*. The width of the band (here 21 cycles in total)
+is the price: a wider band is safer but less useful.
+
+**The catch.** The guarantee holds *on average*, and only if the calibration engines are
+"exchangeable" with the new ones, meaning drawn from the same population. It does not promise
+90% for each individual engine, and it can fail when engines differ. With only 6 engines to
+calibrate on, we measure how much it fails.
+
+How we test it (`conformal.py`):
+
+- Fit the model on 4 development engines, calibrate on the other 2, and score coverage on the
+  test engines 11, 14, 15. We repeat this for **all 15 possible pairs** of calibration engines
+  and report the spread, because one pair of engines could be lucky or unlucky.
+- **MAPIE** is the library that does the conformal step. The network is trained by us, and
+  `Precomputed` hands MAPIE the predictions the network already made, so MAPIE only does steps
+  2 to 4. A test (`tests/test_conformal.py`) checks MAPIE's answer equals the textbook quantile.
+
+Methods compared:
+
+| Method | What it does |
+| --- | --- |
+| `cnn_split` | **Split conformal** around the CNN: one fixed band width for every flight. |
+| `lgbm_split` | The same around LightGBM. |
+| `lgbm_cqr` | **Conformalized quantile regression**: LightGBM is trained to predict the 5th and 95th percentiles directly, then the band is corrected using the calibration engines. The width can vary per flight. |
+| `cnn_mondrian_rul` | **Mondrian**: a separate calibration for each group of flights. Ours groups by *predicted* RUL (under 20, 20 to 40, 40+), so the band can be narrow near failure and wide early in life. |
+
+We first tried grouping by flight class (Fc 1, 2, 3). It cannot work here: **all six development
+engines are class 3**, so there is nothing to calibrate classes 1 and 2 on. The code silently
+fell back to the ordinary interval, which is why the results looked identical. We caught it
+because two methods matched to the last digit, which is a sign something isn't doing what its
+name says.
+
+## 9. Running it
 
 ```bash
 python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
 python -m engineguard.benchmark --config configs/benchmark.yaml --final    # test engines, once
 python -m engineguard.benchmark --models cnn transformer --seeds 1 --epochs 2   # quick check
+python -m engineguard.compare results/baselines results/deep --out results/combined
+python -m engineguard.conformal --model cnn        # 90% intervals, 15 calibration pairs
+python -m engineguard.plots results/conformal      # fan plots into docs/figures
 ```
 
 Results go to `results/` (or `--out`). Only the small summary tables are committed to git.
@@ -198,6 +247,10 @@ Results go to `results/` (or `--out`). Only the small summary tables are committ
 - **Attention**: a way for a model to weigh which parts of its input matter for each decision.
 - **Batch**: a small group of examples processed together in one training step.
 - **Bias** (here): the average signed error. Not the same as the bias term inside a neuron.
+- **Calibration set**: engines used only to measure the model's errors for building intervals.
+- **Conformal prediction**: a recipe that turns any model's predictions into intervals with a
+  target coverage.
+- **Coverage**: the share of true values that fall inside the predicted interval.
 - **Bootstrap**: re-sampling your data many times to see how much a score would vary.
 - **Cross-validation**: rotating which part of the data is held out, to compare models fairly.
 - **Epoch**: one pass of training over the chosen examples.
