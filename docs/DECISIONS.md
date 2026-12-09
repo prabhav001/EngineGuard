@@ -331,8 +331,8 @@ README.
 
 ## 2026-12-09: the demo (Step 4.7, built, not deployed)
 
-Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/build_space.py`,
-`demo/requirements.txt`, `demo/README.md`.
+Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/requirements.txt`,
+`demo/README.md`.
 
 - **Runs the same `Predictor` and `DriftMonitor` as the API**, in-process, so the page shows real
   model behaviour. The hosted app does not call the API container, which keeps it a single
@@ -343,10 +343,14 @@ Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/build_space.py
 - **The page computes coverage and drift per engine live** from this champion. They differ from
   the 15-pair study (for example engine 11 is covered 88% by this one champion against 82%
   averaged over pairs), because one champion has one calibration pair.
-- **Tested** with Streamlit's headless test harness on all three engines, from the repo and from
-  the assembled Space folder (which imports its own copy of the code).
-- **Not deployed.** Publishing needs an account and a token that only the owner should
-  authorise; `demo/README.md` gives the commands to run under that account.
+- **Tested** with Streamlit's headless test harness on all three engines.
+- **Not deployed.** Publishing needs an account only the owner can authorise.
+- **Hugging Face Spaces was tried and ruled out.** We logged in under the owner's own account and
+  tried to create a private Streamlit Space. Streamlit is no longer a Space SDK (only Gradio,
+  Docker and static), and Gradio and Docker Spaces on the free tier return `402 Payment
+  Required` (PRO subscription). Nothing was created. The Space-packaging script was removed.
+  The free route that fits is Streamlit Community Cloud, deployed from GitHub in the browser
+  (steps in `demo/README.md`).
 
 ### Still undecided
 

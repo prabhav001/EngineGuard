@@ -204,7 +204,7 @@ CI log but not recorded here.
 `streamlit run demo/app.py` replays a held-out engine flight by flight: predicted RUL, 90% band,
 the true value and a drift flag, with a table of band coverage and drift per engine computed
 live. It is built and tested locally; it is **not deployed yet**. `demo/README.md` has the steps
-to put it on a Hugging Face Space once there is an account to publish it under.
+for Streamlit Community Cloud, which deploys from this repository using your own GitHub login.
 
 ## What did not work
 
