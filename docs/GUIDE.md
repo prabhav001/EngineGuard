@@ -1,0 +1,210 @@
+# EngineGuard explained for beginners
+
+This guide explains the machine-learning ideas behind EngineGuard and shows where each idea lives
+in the code. You don't need prior ML knowledge. Terms are defined the first time they appear, and
+there is a glossary at the end.
+
+## 1. What problem are we solving?
+
+A jet engine wears out over many flights. If we can predict **how many flights it has left before
+it needs maintenance**, an airline can service it just in time: not too early (wasteful) and not
+too late (dangerous).
+
+That number is called **RUL**, *remaining useful life*, measured here in **flight cycles**
+(one cycle = one flight).
+
+This is a **regression** problem: the model predicts a number (for example "37 flights left"),
+not a category such as "healthy" or "broken".
+
+## 2. The data
+
+We use NASA's **N-CMAPSS DS02** dataset: simulated engines flown until they fail.
+
+| Group in the file | Meaning | Used as input? |
+| --- | --- | --- |
+| `W` | Flight conditions (altitude, Mach number, throttle, ...) | Yes |
+| `X_s` | Measured sensors (temperatures, pressures, ...) | Yes |
+| `X_v` | "Virtual" sensors a real engine can't measure | **No** |
+| `T` | True health parameters from the simulator | **No** |
+| `Y` | The answer: RUL | Only as the target |
+
+**Why not use `T` and `X_v`?** A real engine can't report them. A model that used them would score
+well in testing and be useless in real life. Using information a real system wouldn't have is
+called **leakage**. Code: `src/engineguard/data.py` (see the docstring at the top).
+
+**Engines.** The file has 9 engines. We split them *by engine*:
+
+- **Development (dev) engines** 2, 5, 10, 16, 18, 20: used to build and compare models.
+- **Test engines** 11, 14, 15: a final exam, scored once and never used to tune anything.
+
+**Why split by engine and not by row?** Rows from the same engine look very similar, because
+neighbouring readings are almost the same. If some of an engine's rows were in training and
+others in testing, the model could just memorise that engine and look brilliant. Splitting by
+engine tests what we actually care about: *does it work on an engine it has never seen?*
+
+**Downsampling.** Sensors record once per second. `data.every: 10` keeps every 10th reading to
+make the data smaller and faster. Code: `load_split` in `data.py`.
+
+## 3. Two ways to feed data to a model
+
+### 3a. Tabular models: one row per flight (`features.py`)
+
+Tabular models (ridge, LightGBM) take a table: one row per flight, one column per feature. We
+build those rows in `build_features`:
+
+1. **Healthy reference.** An engine's sensor readings depend mostly on flight conditions: at high
+   altitude things read differently. That would drown out the faint signal of wear. So for each
+   engine we take its **first 10 flights** (when it is healthy) and fit a small model that learns
+   "given these flight conditions, what should each sensor read?" (`_reference_model`, a
+   polynomial ridge regression).
+2. **Residuals.** For every reading, `residual = measured - expected`. What's left is mostly
+   wear. This is the **condition-corrected** idea (`residualize`).
+3. **Per-flight summary.** For each flight, the mean and standard deviation of each residual
+   (`cycle_summary`).
+4. **Look-back.** The average and the **slope** (is it getting worse, and how fast?) over the last
+   5 flights (`add_lookback`).
+
+**Causal means no peeking.** A prediction at flight *t* may only use flights up to *t*. In real
+use you don't have the future. A test (`tests/test_features.py`) changes an engine's future data
+and checks that its past features don't change.
+
+The first 10 flights are dropped from scoring, because the reference model was fitted on them.
+
+### 3b. Sequence models: windows of raw readings (`sequences.py`)
+
+Deep models read **windows** instead: 50 consecutive readings from inside one flight (about 8
+minutes of flight at our sampling). Each window is a small grid, 50 time steps by the number of
+sensor channels, and the model reads the whole grid.
+
+Rules in the code:
+
+- A window never crosses from one flight or engine into the next (`window_ends`).
+- Windows are anchored to the **end** of each flight, so the last window of every flight, the
+  moment a maintenance decision is made, is always included.
+- **Scaling** (`Scaler`): each channel is shifted and divided so it has mean 0 and spread 1, which
+  helps neural networks train. The scaler is fitted on **training engines only**; fitting on
+  all data would leak information about the test engines.
+- A flight has many windows, so `to_cycles` **averages the window predictions into one
+  prediction per flight**.
+
+## 4. The models
+
+| Model | In plain words | Code |
+| --- | --- | --- |
+| `cycle_only` | Knows only how many flights have happened. No sensors. The floor every other model must beat. | `models/tabular.py` |
+| `ridge` | Linear regression with a penalty that keeps weights small (so it doesn't overfit). | same |
+| `lightgbm` | Many small decision trees, each correcting the last (**gradient boosting**). Often the strongest model on tables. | `models/gbm.py` |
+| `mlp` | A plain neural network: layers of simple units. Ignores the order of readings. | `models/deep.py` |
+| `cnn` | A **convolutional** network: slides small filters along time to spot local patterns. | same |
+| `bilstm` | A **recurrent** network that reads the window forwards and backwards, keeping a memory. | same |
+| `dilated_glu` | Convolutions with gaps (**dilation**) to see further back, plus gates that decide what passes. | same |
+| `transformer` | Uses **attention**: every time step looks at every other to decide what matters. | same |
+| `cnn_residual` | The same CNN, fed condition-corrected residuals instead of raw sensors. | `inputs: residual` in the config |
+
+**Parameters** are the numbers a model learns. More parameters can fit more complex patterns,
+but can also memorise noise. They're listed in the result tables.
+
+## 5. How a neural network is trained (`models/trainer.py`)
+
+Training means adjusting the parameters to shrink the error. The loop in `fit`:
+
+1. Pick a **batch** of 256 random windows.
+2. The model makes predictions. Measure the error with **MSE** (mean squared error).
+3. **Backpropagation** (`loss.backward()`) works out how each parameter contributed to the error.
+4. The **optimizer** (`AdamW`) nudges every parameter to reduce it. The size of the nudge is the
+   **learning rate**; a schedule (`OneCycleLR`) starts small, rises, then decays.
+5. Repeat. One **epoch** here is 100,000 random windows; we run 20.
+
+Details worth knowing:
+
+- **Target scaling.** RUL is divided by its maximum so numbers stay near 0 to 1 (`y_scale`),
+  then multiplied back for predictions.
+- **No early stopping.** Training runs a fixed 20 epochs. Stopping when a score looks best would
+  need a held-out set to watch, and we don't want any model peeking at the test engines.
+- **Dropout** (0.1 in the config) randomly switches off 10% of units while training, which
+  reduces overfitting. **Weight decay** also keeps weights small. **Gradient clipping** stops one
+  bad batch from causing a huge update.
+- **Seeds.** Training uses randomness (starting weights, which windows get picked). A **seed**
+  fixes that randomness so a run is repeatable. We train each model with three seeds (42, 43,
+  44), because one run might just be lucky.
+- **GPU.** `pick_device` uses an NVIDIA GPU if there is one, else the CPU. It is much faster.
+
+## 6. How models are compared fairly (`benchmark.py`)
+
+The rules are the same for every model, so differences come from the model and not the setup.
+
+**Cross-validation (CV).** To compare models *before* touching the test engines, we do
+**leave-one-engine-out**: train on 5 dev engines, score the 6th, and repeat so each engine is
+the held-out one once (`make_splits`). Every prediction is on an engine the model didn't train on.
+This is the cheap "practice exam" used to compare models.
+
+**Final test.** `--final` trains on all 6 dev engines and scores engines 11, 14, 15, **once**.
+Reusing test engines to tune models slowly turns them into training data, and the final score
+stops being honest.
+
+**Metrics:**
+
+- **RMSE** (root mean squared error): roughly "how many flights off are we, typically?" It's the
+  square root of the average squared miss, so big misses count extra. **Lower is better.** Code:
+  `rmse` in `evaluate.py`.
+- **Bias**: average of (predicted - true). Positive means predicting failure *later* than the
+  truth, which is the dangerous direction.
+- **NASA score**: an asymmetric penalty that punishes predicting too late more than too early
+  (`nasa_score`).
+- **Cycle RMSE vs window RMSE**: cycle RMSE is one prediction per flight at its end (the decision
+  moment) and is our main metric. Window RMSE scores every window and is what many papers
+  report, so it's included for comparison.
+
+**Confidence intervals and the bootstrap.** We have only three test engines, so a score could be
+luck. The **bootstrap** (`bootstrap_ci`) redoes the scoring 2,000 times, each time picking
+engines at random *with replacement* (so engine 11 might appear twice and engine 14 not at all).
+The spread of those scores gives a **95% confidence interval**: a range the true score probably
+lies in.
+
+**Paired comparison.** For "is model A really better than model B?", `paired_bootstrap_diff`
+computes the difference in RMSE on the same resampled engines. If the interval **includes 0**, the
+gap could be luck: we can't call it a real difference. If it excludes 0, it survived the
+engine-to-engine variation.
+
+**Cost columns.** Parameters, training time, and **latency** (milliseconds to make one prediction
+on a CPU), because a model that is slightly more accurate but 10x slower may not be worth it.
+
+**Provenance.** Each `summary_*.md` records the git commit, a fingerprint of the data (SHA-256)
+and the hardware, so a result can be traced to the code and data that produced it.
+
+## 7. Reading the results
+
+See `results/deep/summary_test.md` and `docs/DECISIONS.md` for the actual numbers and what they
+mean. Two lessons from this benchmark:
+
+- **Tied models.** Five deep models scored within about 0.2 flights of each other and their gap
+  intervals include 0. With three test engines we cannot say which is best.
+- **A winner in practice can lose on the exam.** `cnn_residual` had the best CV score but the
+  worst test score. This is why we compare on held-out engines and report intervals, and
+  don't trust one number.
+
+## 8. Running it
+
+```bash
+python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
+python -m engineguard.benchmark --config configs/benchmark.yaml --final    # test engines, once
+python -m engineguard.benchmark --models cnn transformer --seeds 1 --epochs 2   # quick check
+```
+
+Results go to `results/` (or `--out`). Only the small summary tables are committed to git.
+
+## Glossary
+
+- **Attention**: a way for a model to weigh which parts of its input matter for each decision.
+- **Batch**: a small group of examples processed together in one training step.
+- **Bias** (here): the average signed error. Not the same as the bias term inside a neuron.
+- **Bootstrap**: re-sampling your data many times to see how much a score would vary.
+- **Cross-validation**: rotating which part of the data is held out, to compare models fairly.
+- **Epoch**: one pass of training over the chosen examples.
+- **Feature**: one input column the model uses.
+- **Leakage**: the model gets information it wouldn't have in real use, so scores look too good.
+- **Overfitting**: memorising the training data's noise, then doing badly on new data.
+- **Regression**: predicting a number.
+- **Residual**: measured minus expected.
+- **Seed**: a starting number that makes random choices repeatable.
+- **Target**: the thing we predict (here, RUL).

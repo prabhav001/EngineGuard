@@ -9,6 +9,9 @@ API.
 > (Step 2). Next: conformal intervals (MAPIE) on the winning model, then the MLOps layer
 > (MLflow registry, FastAPI, Docker, drift monitoring).
 
+> **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch, and
+> `docs/DECISIONS.md` records what was decided and why.
+
 ## Quick start
 
 ```bash

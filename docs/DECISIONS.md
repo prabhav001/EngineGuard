@@ -1,45 +1,89 @@
 # Decisions and run log
 
-One entry per decision or run: what, and why. Newest last. Entries marked (README) restate
-choices already recorded in the README's design decisions.
+A diary of what we decided and why, in plain language. Newest at the bottom. New to the terms
+(RMSE, cross-validation, seeds, ...)? Read `docs/GUIDE.md` first; it explains each one.
 
-## Design (README)
+## Design choices made earlier (also in the README)
 
-- **Split by engine, never by row.** Rows from one engine are strongly correlated, so a row
-  split leaks. Dev engines 2, 5, 10, 16, 18, 20; test engines 11, 14, 15; CV is
-  leave-one-engine-out.
-- **Causal features.** A prediction at cycle t uses only cycles up to t, enforced by a test
-  that tampers with the future.
-- **No ground-truth leakage.** Health parameters, the health-state flag and virtual sensors
-  are never inputs.
-- **Main metric: RMSE per flight cycle after the 10-flight reference period**, since that is
-  the moment a maintenance decision is made. Window RMSE is also reported for comparison
-  with papers.
+| Decision | Why |
+| --- | --- |
+| **Split by engine, not by row** | Rows from one engine look alike. Mixing them across training and testing lets a model memorise an engine and look better than it is. Splitting by engine tests whether it works on an engine it has never seen. |
+| **Dev engines 2, 5, 10, 16, 18, 20; test engines 11, 14, 15** | Dev engines are for building and comparing models. Test engines are a final exam. |
+| **Leave-one-engine-out cross-validation** | Train on 5 dev engines, score the 6th, and rotate. It compares models fairly without touching the test engines. |
+| **Causal features** | A prediction at flight *t* uses only flights up to *t*, because a real system can't see the future. A unit test enforces this. |
+| **No ground-truth inputs** (`T`, `hs`, virtual sensors) | A real engine can't report them. Using them is *leakage*: great scores, useless model. |
+| **Main metric: RMSE per flight, after the first 10 flights** | One prediction at the end of each flight is the moment a maintenance decision is made. The first 10 flights are the healthy reference period used to correct the sensors, so they aren't scored. |
 
-## 2026-12-09: deep-model benchmark
+## 2026-12-09: the deep-model benchmark
 
-- **Baselines and deep models run separately.** Tabular baselines are in `results/baselines`
-  (3 seeds); deep models in `results/deep`. Rerunning the baselines was unnecessary.
-- **Timing check before the full run.** A 1-seed run of `cnn` and `transformer` went to
-  `results/scratch` (not committed: it would sit beside the real results and look like one).
-- **The timing estimate was wrong.** Predicted about 15 min from the scratch run's
-  3.7 s and 5.4 s per fold; the CV run took 52 min, with 25-37 s per fold. Do not
-  extrapolate training time from a 1-seed check. Keep this in mind for the next sweep.
-- **Test engines scored once per model.** The `--final` step ran once, after CV, on the same
-  six models. An earlier attempt never started the final step (cause unknown); it was rerun
-  from scratch. No test results existed before the rerun.
+### What we ran
 
-### Results and what they mean
+Six neural-network models (`cnn`, `transformer`, `mlp`, `bilstm`, `dilated_glu`, `cnn_residual`),
+each trained three times with different **seeds** (42, 43, 44). Two stages:
 
-- CV: `cnn_residual` best (5.75), the other five within 6.26-6.48; `lightgbm` baseline 6.13.
-- Test: `transformer` 5.14, then `dilated_glu`, `cnn`, `mlp`, `bilstm` (5.20-5.30). All gaps to
-  the best have CIs that include 0, so they are tied. Only three test engines, so the
-  intervals are wide.
-- `cnn_residual` was best in CV but worst on test (8.74), mostly engine 15 (11.00). The
-  cause is not established; the residual features not carrying over is a hypothesis, not a
-  finding. Do not pick the model for Step 3 from CV rank alone.
+1. **Cross-validation** on the 6 dev engines, rotating which one is held out.
+2. **Final test** on engines 11, 14, 15, scored once.
 
-### Open
+The three simple "tabular" baselines (`cycle_only`, `ridge`, `lightgbm`) were run earlier and
+live in `results/baselines`, so they were not rerun.
 
-- Which model gets conformal intervals in Step 3 is not decided.
-- Test-engine numbers for the tabular baselines are not yet in one table with the deep ones.
+### Decisions along the way
+
+- **Baselines and deep models run separately.** The baselines were already done, and rerunning
+  them would only repeat the same numbers.
+- **A quick timing check came first.** We ran 2 models with 1 seed into `results/scratch` to
+  estimate the cost of the full run. That folder is **not committed**: it holds a partial,
+  1-seed run, and next to the real results it could be mistaken for one.
+- **The time estimate was wrong, and the lesson is worth keeping.** We predicted about 15
+  minutes from the quick check (about 4-5 seconds to train a model on one fold). The real run
+  took **52 minutes**, with 25-37 seconds per fold. We don't know exactly why the
+  quick check was so much faster, so **don't extrapolate training time from a small check**.
+- **The test engines were scored once per model.** The first attempt at the final stage never
+  started (we didn't find out why) and produced no results, so the test engines were never
+  looked at before the rerun.
+
+### Results, in plain words
+
+**Cross-validation (practice exam)**, cycle RMSE, lower is better:
+
+| Model | RMSE | What it means |
+| --- | --- | --- |
+| `cnn_residual` | 5.75 | Typically about 5.75 flights off. Best in practice. |
+| `mlp`, `bilstm`, `cnn` | 6.26 to 6.28 | Almost identical. |
+| `dilated_glu` | 6.32 | Same group. |
+| `transformer` | 6.48 | A bit worse here. |
+
+The `lightgbm` baseline scored 6.13, so most deep models did **not** beat a much simpler model
+in cross-validation.
+
+**Final test (real exam):**
+
+| Model | RMSE | Gap to best (95% interval) |
+| --- | --- | --- |
+| `transformer` | 5.14 | best |
+| `dilated_glu` | 5.20 | -0.11 to +0.35 |
+| `cnn` | 5.25 | -0.09 to +0.41 |
+| `mlp` | 5.25 | -0.14 to +0.42 |
+| `bilstm` | 5.30 | -0.07 to +0.45 |
+| `cnn_residual` | 8.74 | +0.95 to +8.64 |
+
+How to read it:
+
+- **The top five are tied.** Each "gap to best" interval includes 0, so the gap could be
+  luck. With only three test engines, the data can't separate them. Calling `transformer` "the
+  winner" would be an overreach.
+- **`cnn_residual` flipped from best to worst.** It scored 5.75 in practice and 8.74 on the test
+  engines, mostly because of engine 15 (RMSE 11.00 against about 2.4 for the others). We don't
+  know why. One *guess* is that the condition-corrected features don't carry over to that
+  engine, but we haven't tested that. The lesson is not to pick a model from the practice score
+  alone.
+- **Practice and exam scores differ for every model** (about 6.3 vs 5.2 for the top group). The
+  test engines may just be easier. Three engines is a small sample.
+
+### Still undecided
+
+- **Which model gets the next step** (confidence intervals around each prediction). The tied
+  group makes the choice open. Cost can break the tie: `mlp` makes a prediction in 0.04 ms and
+  `cnn` in 0.09 ms, against 0.9 ms for `dilated_glu`.
+- **A combined test table** with the baselines next to the deep models, so the full comparison
+  is in one place.
