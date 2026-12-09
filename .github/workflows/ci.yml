@@ -46,7 +46,10 @@ jobs:
         run: |
           docker run -d --name api -p 8000:8000 -v "$PWD/artifacts:/models:ro" \
             -e ENGINEGUARD_BUNDLE=/models/champion.pt engineguard
-          curl --fail --retry 40 --retry-connrefused --retry-delay 3 http://localhost:8000/health
+          # --retry-all-errors: Docker's port mapping resets connections until the server is up
+          curl --fail --silent --show-error --max-time 5 --retry 40 --retry-delay 3 \
+            --retry-connrefused --retry-all-errors http://localhost:8000/health
+          echo
           curl --fail http://localhost:8000/model | head -c 300
       - name: Show the image size
         if: always()
