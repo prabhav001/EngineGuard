@@ -1,16 +1,48 @@
 # EngineGuard
 
-Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS DS02 data. Each
-prediction comes with a calibrated 90% interval and is served from a monitored, gated-retraining
-API.
+![CI](https://github.com/prabhav001/EngineGuard/actions/workflows/ci.yml/badge.svg)
 
-> **Status:** Steps 1 to 3 of 5 are done. Data pipeline, validation, condition-corrected
-> features and evaluation harness (Step 1); a benchmark of nine models under one protocol
-> (Step 2); conformal 90% intervals (Step 3). Next: the MLOps layer (MLflow registry, FastAPI,
-> Docker, drift monitoring).
+Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS DS02 data. Every
+prediction comes with a 90% interval, and the model is served from a monitored API with
+gated retraining. The aim is not "I trained a network" but "I built a service that says how sure
+it is, notices when inputs look unusual, and refuses to promote a worse model", and that reports
+honestly where each of those did not work.
 
-> **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch, and
-> `docs/DECISIONS.md` records what was decided and why.
+**Status:** all five steps are built. Not done: a public demo (needs a hosting account) and
+a measured Docker image size (no Docker on the development machine). See
+`docs/DECISIONS.md` for what is and is not verified.
+
+> **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch.
+> `docs/DECISIONS.md` records what was decided and why, `docs/LITERATURE.md` compares with
+> published papers, and `docs/PORTFOLIO.md` has resume bullets and interview preparation.
+
+## Headline results
+
+All on held-out test engines 11, 14 and 15, which no model saw during development.
+
+| Question | Answer |
+| --- | --- |
+| How accurate? | Five deep models tied at 5.1 to 5.3 cycles RMSE (95% CI about 2.4 to 7.9). |
+| Which model? | No honest single winner; the `cnn` (fewest parameters of the tied group) is served. |
+| How honest are the intervals? | 92.7% coverage on average against a 90% target, but 80% to 98% depending on which engines calibrate, and 82% on engine 11. |
+| Does drift monitoring work? | It fires on the two engines with unfamiliar flight profiles. It did not predict where the intervals fail. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  D[N-CMAPSS file] --> V[validate] --> F[features / windows]
+  F --> T[train + calibrate 90% band]
+  T --> B[(bundle: model, scaler, band, ranges)]
+  B --> R[MLflow registry]
+  R -->|alias champion| A[FastAPI service]
+  A --> M[drift monitor + metrics]
+  M -. alert .-> G[gated retraining]
+  G -->|passes all gates| R
+```
+
+Training flows left to right. The API always serves the `champion` alias. A retrained model
+moves the alias only if it passes every gate.
 
 ## Quick start
 
@@ -165,13 +197,54 @@ curl http://localhost:8000/health
 Not yet verified on a machine with Docker: the image has never been built here, so its size (the
 build guide targets under 1 GB) is unmeasured. CI builds it and checks `/health` on every push.
 
+## What did not work
+
+Kept here on purpose: each of these changed what the project claims.
+
+- **Residual features failed on one test engine.** `cnn_residual` was best in cross-validation
+  (5.75) and second worst on test (8.74), mostly because of engine 15 (RMSE 11.0 against about
+  2.4 for the raw-window models). `lightgbm`, which uses the same features, failed there too.
+- **A per-flight-class interval fix was impossible.** All six development engines are flight
+  class 3, so classes 1 and 2 had no calibration data. It silently fell back to the plain
+  interval; two methods matching to the last digit gave it away.
+- **The first drift monitor flagged everything.** Standard PSI settings measured small-sample
+  noise (same-distribution data scored a median of 2.5). Fixed with fewer bins and a
+  pseudo-count.
+- **Quantile intervals (CQR) were fragile.** 70.7% coverage on average, and 6% on one engine
+  for one calibration pair.
+- **The first retraining gates rejected an identical model.** Seed noise moves the NASA score
+  by about 5%, so two gates were loosened. This is recorded as a judgement call.
+- **The runtime estimate was 3x off** (15 minutes predicted, 52 taken).
+- **CI was failing on every push** until its install step was fixed.
+
+## Reproduce
+
+```bash
+# 1. install and get the data (data/README.md), then:
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu && uv pip install -e ".[dev,deep,plots]"
+# 2. train, benchmark and calibrate everything
+python -m engineguard.benchmark && python -m engineguard.benchmark --final && python -m engineguard.conformal
+# 3. build the champion and serve it
+python -m engineguard.registry --no-register && docker compose up --build
+```
+
+Each stage writes small summary tables under `results/` (committed) and larger files
+(predictions, models) that stay local.
+
 ## Layout
 
 ```text
-configs/            experiment configs (YAML)
+configs/            experiment configs (YAML); smoke.yaml is for CI
 data/               gitignored; download instructions in data/README.md
-src/engineguard/    data, validate, features, sequences, evaluate, train, benchmark, synthetic
+docs/               GUIDE (concepts), DECISIONS (log), LITERATURE, PORTFOLIO, figures/
+src/engineguard/
+  data, validate, features, sequences, evaluate     Step 1: pipeline and metrics
+  train, benchmark, compare                         Steps 1 and 2: models under one protocol
+  conformal, plots                                  Step 3: 90% intervals, fan plots
+  registry, serving, api                            Step 4: bundle, MLflow registry, FastAPI
+  drift, retrain                                    Step 4: drift monitor, gated retraining
   models/           gbm, tabular (baselines), deep (sequence models), trainer
 tests/              unit tests, leakage and causality tests, smoke runs on synthetic data
-results/            gitignored; benchmark tables, predictions and trained models
+results/            summary tables (committed); predictions and trained models (gitignored)
+Dockerfile, docker-compose.yml, .github/workflows/ci.yml
 ```
