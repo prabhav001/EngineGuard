@@ -190,7 +190,7 @@ By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8%
 
 ### Not done yet in Step 4
 
-Gated retraining, Docker files, extra CI checks, and a public demo.
+Docker files, extra CI checks, and a public demo.
 
 ## 2026-12-09: Step 4 (part 2), drift monitoring
 
@@ -242,6 +242,59 @@ still a reasonable "check this engine" signal, but it would not have warned us a
   5.732 (v1: 5.730), test coverage 95.9% on 172 flights (v1: 95.3%).
 - **Per-engine state lives in the API process's memory.** A restart forgets each engine's recent
   flights. Fine for this project; a real service would store them.
+
+## 2026-12-09: Step 4 (part 3), gated retraining
+
+Code: `src/engineguard/retrain.py`; decisions in `results/retrain/`. Tests: `tests/test_retrain.py`.
+
+### What the gates are
+
+Accuracy, Safety, Calibration and Contract, described in `docs/GUIDE.md` section 11. Both models
+are scored on the same 116 flights from calibration engines 18 and 20 (neither trained on them).
+
+### Two gates were rewritten after the first run, and why
+
+The first version (NASA score "not higher", out-of-sample coverage "at least 85%") **rejected a
+challenger that was the same recipe with a different seed** (RMSE 7.07 against 7.06). That meant
+the gates were failing on noise, so we measured the noise before touching them:
+
+| Challenger seed | RMSE (champion 7.06) | NASA (champion 105) | Out-of-sample coverage (champion 76.8%) |
+| --- | --- | --- | --- |
+| 43 | 7.07 | 106 | 76.8% |
+| 44 | 7.05 | 104 | 77.7% |
+| 45 | 7.19 | 110 | 76.8% |
+| 46 | 7.01 | 103 | 76.8% |
+
+- NASA scores vary by about 5% between seeds, so "not higher" rejects equal models by chance.
+  The rule is now "at most 5% above".
+- Out-of-sample coverage is 76.8% for the champion itself. Engine 18 is easy for the model (RMSE
+  2.7) and engine 20 is hard (9.5), so a band set on one cannot transfer to the other at 90%. An
+  absolute 85% bar cannot be met by any model here. The gate now requires in-sample coverage of at
+  least 85% (a sanity check on the band) and out-of-sample coverage within 5 points of the
+  champion's.
+- **This is a judgement call, and it was made after seeing the results.** We tried to keep it
+  honest by changing the rules only for the two gates where the data showed noise, keeping the
+  accuracy gate as written (it correctly flagged seed 45 as slightly worse: difference CI +0.03 to
+  +0.22), and checking that the deliberately weak model is still rejected.
+
+### The two outcomes
+
+| Challenger | Accuracy | Safety (NASA) | Calibration | Contract | Result |
+| --- | --- | --- | --- | --- | --- |
+| Under-trained (1 epoch) | pass (CI -0.30 to +1.75) | **fail** (125 vs 105) | pass | pass | **Rejected**, champion stays |
+| Same recipe, seed 43 | pass (CI -0.08 to +0.09) | pass (106 vs 105) | pass | pass | **Accepted**, registered as v3, alias moved |
+
+### Things to know
+
+- **The accuracy gate is permissive with 116 flights**: the under-trained model's RMSE was 7.77
+  against 7.06, yet its CI included 0. The safety gate caught it. With more calibration engines
+  the accuracy gate would bite harder.
+- **The "accepted" challenger is statistically the same model as the champion.** It shows the
+  promotion mechanism works; it is not an improvement.
+- **The two demos are labelled by what they are** (a deliberately weakened challenger and a
+  reseeded clone), not real retraining on new data, since no new data exists here.
+- The champion is now **v3**. The drift reference and threshold in its bundle are the same recipe
+  as v2.
 
 ### Still undecided
 

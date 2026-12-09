@@ -299,7 +299,38 @@ counts alarms. A flight sent twice is counted once.
 **Drift is a warning, not a verdict.** It says the inputs look unusual, not that the prediction
 is wrong. See `docs/DECISIONS.md` for what we found when we compared the two.
 
-## 11. Running it
+## 11. Gated retraining (`retrain.py`)
+
+Models go stale: new data arrives and you retrain. But a newly trained model is not
+automatically a better one. **Gated retraining** means a new model (the **challenger**) only
+replaces the live one (the **champion**) if it passes a set of checks, the **gates**. If it
+fails, nothing changes in production and the reasons are written down.
+
+We compare both models on the same flights from the two calibration engines, which neither
+trained on. The four gates:
+
+| Gate | What it asks | Why |
+| --- | --- | --- |
+| Accuracy | Is the challenger's RMSE *not significantly worse*? We bootstrap the difference in RMSE and require its 95% interval not to lie entirely above 0. | A tie is acceptable; a real loss is not. |
+| Safety | Is its NASA score at most 5% above the champion's? | Late predictions are the costly ones. The 5% leeway is explained below. |
+| Calibration | Does the 90% band still cover the calibration engines (at least 85%), and does it transfer between engines as well as the champion's? | A model with a broken band must not ship. |
+| Contract | Same input columns and window length, and does the real API still work with it loaded? | A model that crashes the service is not an upgrade. |
+
+**Two gates we had to rethink after seeing data.** We first wrote them strictly: "NASA score not
+higher" and "out-of-sample coverage at least 85%". A challenger trained with the *same
+recipe* and a different seed was rejected, which is wrong. Retraining the same recipe with 4
+different seeds gave NASA scores of 103 to 110 against the champion's 105 (about plus or minus 5%): the
+score is noisy, so a strict rule rejects good models by chance. And out-of-sample coverage was
+76.8% for the champion itself and for every challenger: engines 18 and 20 differ so much that no
+model transfers a band between them at 90%. A fixed 85% bar could never be passed, so we compare
+with the champion instead. We changed the rules because the data showed they were measuring noise
+and not quality. The under-trained challenger below still fails, which is the check that the
+loosened rules haven't become useless.
+
+**Promotion** registers the challenger as a new MLflow version and moves the `champion` alias to it,
+so the API serves it at the next start. **Rejection** leaves the alias alone.
+
+## 12. Running it
 
 ```bash
 python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
@@ -311,6 +342,7 @@ python -m engineguard.plots results/conformal      # fan plots into docs/figures
 python -m engineguard.registry --model cnn         # train, calibrate, register @champion
 uvicorn engineguard.api:app --port 8000            # serve the champion
 python -m engineguard.drift                        # replay engines through the drift monitor
+python -m engineguard.retrain --seed 43            # train a challenger, apply the gates
 ```
 
 Results go to `results/` (or `--out`). Only the small summary tables are committed to git.
@@ -327,8 +359,10 @@ Results go to `results/` (or `--out`). Only the small summary tables are committ
 - **Bootstrap**: re-sampling your data many times to see how much a score would vary.
 - **Cross-validation**: rotating which part of the data is held out, to compare models fairly.
 - **Drift**: the inputs a model receives no longer look like the ones it was trained on.
+- **Champion / challenger**: the model being served / a new model trying to replace it.
 - **Epoch**: one pass of training over the chosen examples.
 - **Feature**: one input column the model uses.
+- **Gate**: a check a new model must pass before it can replace the live one.
 - **Leakage**: the model gets information it wouldn't have in real use, so scores look too good.
 - **Overfitting**: memorising the training data's noise, then doing badly on new data.
 - **Alias** (MLflow): a movable label on a model version, such as `champion`.

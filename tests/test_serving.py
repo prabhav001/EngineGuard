@@ -91,3 +91,12 @@ def test_predict_reports_drift_status_and_counts_a_repeated_flight_once(client, 
     nxt = client.post("/predict", json={"engine_id": 3, "cycle": 2, "readings": flight}).json()
     assert nxt["drift"]["flights_seen"] == 2
     assert "engineguard_drift_alerts_total" in client.get("/metrics").text
+
+
+def test_smoke_test_gate_passes_for_a_working_model_and_fails_for_a_broken_one(predictor, flight):
+    from engineguard.retrain import smoke_test
+
+    ok, note = smoke_test(predictor, np.asarray(flight))
+    assert ok and "passed" in note
+    bad, note = smoke_test(predictor, np.asarray(flight)[:, :-1])   # wrong number of channels
+    assert not bad and "failed" in note

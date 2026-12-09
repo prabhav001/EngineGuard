@@ -140,6 +140,20 @@ is *worst* on 11:
 Drift says the inputs look unusual; it did not predict where the intervals fail. Details and a
 mistake we caught along the way are in `docs/DECISIONS.md`.
 
+## Gated retraining
+
+`python -m engineguard.retrain` trains a challenger and promotes it only if it passes four gates
+(accuracy, safety, calibration, contract) against the champion on flights neither trained on.
+Both outcomes are in `results/retrain/`:
+
+| Challenger | Result | Why |
+| --- | --- | --- |
+| Under-trained (1 epoch) | Rejected | NASA score 125 against the champion's 105 |
+| Same recipe, new seed | Accepted, became v3 | RMSE 7.07 vs 7.06, all gates passed |
+
+Two gates were loosened after retraining with four seeds showed their scores move by about 5% on
+their own; the reasoning is in `docs/DECISIONS.md`.
+
 ## Layout
 
 ```text
