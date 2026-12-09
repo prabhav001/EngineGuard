@@ -344,7 +344,7 @@ Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/requirements.t
   the 15-pair study (for example engine 11 is covered 88% by this one champion against 82%
   averaged over pairs), because one champion has one calibration pair.
 - **Tested** with Streamlit's headless test harness on all three engines.
-- **Not deployed.** Publishing needs an account only the owner can authorise.
+- **Deployed on Streamlit Community Cloud** by the owner, from this repository (`demo/app.py`): https://engineguard-g28ahjhgyxrumxkrabpp3o.streamlit.app/. We checked that an anonymous request reaches the app page (HTTP 200 after Streamlit's cookie redirects; a first check without cookies looked like a login wall and was not). The page is rendered by JavaScript, so we could not check from the command line that it draws correctly; the app itself was tested headlessly.
 - **Hugging Face Spaces was tried and ruled out.** We logged in under the owner's own account and
   tried to create a private Streamlit Space. Streamlit is no longer a Space SDK (only Gradio,
   Docker and static), and Gradio and Docker Spaces on the free tier return `402 Payment

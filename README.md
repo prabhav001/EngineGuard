@@ -2,14 +2,16 @@
 
 ![CI](https://github.com/prabhav001/EngineGuard/actions/workflows/ci.yml/badge.svg)
 
+**Live demo:** https://engineguard-g28ahjhgyxrumxkrabpp3o.streamlit.app/ (replays a held-out engine flight by flight)
+
 Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS DS02 data. Every
 prediction comes with a 90% interval, and the model is served from a monitored API with
 gated retraining. The aim is not "I trained a network" but "I built a service that says how sure
 it is, notices when inputs look unusual, and refuses to promote a worse model", and that reports
 honestly where each of those did not work.
 
-**Status:** all five steps are built. Not done: a public demo (needs a hosting account) and
-a recorded Docker image size (no Docker on the development machine; CI builds the image). See
+**Status:** all five steps are built and the demo is live. Not done: a recorded Docker image
+size (no Docker on the development machine; CI builds the image). See
 `docs/DECISIONS.md` for what is and is not verified.
 
 > **New to ML?** `docs/GUIDE.md` explains the concepts and the code from scratch.
@@ -203,8 +205,8 @@ CI log but not recorded here.
 
 `streamlit run demo/app.py` replays a held-out engine flight by flight: predicted RUL, 90% band,
 the true value and a drift flag, with a table of band coverage and drift per engine computed
-live. It is built and tested locally; it is **not deployed yet**. `demo/README.md` has the steps
-for Streamlit Community Cloud, which deploys from this repository using your own GitHub login.
+live. It is deployed on Streamlit Community Cloud at https://engineguard-g28ahjhgyxrumxkrabpp3o.streamlit.app/
+(`demo/README.md` has the steps).
 
 ## What did not work
 
