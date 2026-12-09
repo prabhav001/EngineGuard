@@ -160,6 +160,38 @@ By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8%
   method.
 - "Calibrated on 2 engines" is deliberately small; the real system will calibrate on all 6.
 
+## 2026-12-09: Step 4 (part 1), registry and API
+
+### What was built
+
+- `registry.py` trains the serving model, calibrates its band, writes one bundle file and
+  registers it in MLflow as `engineguard-rul` with the alias `champion` (now version 1).
+- `serving.py` (the predictor) and `api.py` (FastAPI: `/predict`, `/health`, `/model`,
+  `/metrics`). Tests: `tests/test_serving.py`.
+- Checked live: the real server loaded `engineguard-rul@champion`, and four real test flights
+  came back with the true RUL inside the 90% band; an out-of-range sensor returned a 422.
+
+### Decisions
+
+- **Fit on engines 2, 5, 10, 16; calibrate on 18 and 20.** Fixed before looking at any test
+  score, so the serving model's calibration wasn't chosen by peeking. The choice is otherwise
+  arbitrary. The band is 29.7 cycles wide (the average over all 15 pairs was 21.6), because
+  engines 18 and 20 happen to be hard for this model (calibration RMSE 7.1).
+- **Test metrics are stored with the model for reporting only** (test RMSE 5.73, 95.3% coverage
+  on 172 flights). They were not used to select it. They describe one calibration pair, so don't
+  read 95.3% as better than the 92.7% average across all 15 pairs.
+- **The fixed-width band (`cnn_split`) is what is served**, not the RUL-grouped Mondrian one,
+  because the grouped one fell below the 90% target.
+- **Sensor ranges are the training range widened by 10%**; anything outside is rejected.
+- **MLflow uses a local SQLite file (`mlflow.db`) and `mlruns/`**, both gitignored. Anyone cloning
+  the repo must run the registry step to get a champion.
+- **Docker is not installed on this machine**, so the Dockerfile can be written but not built or
+  tested here.
+
+### Not done yet in Step 4
+
+Drift monitoring, gated retraining, Docker files, extra CI checks, and a public demo.
+
 ### Still undecided
 
 - Whether to test the engine-15 explanation above, or move on.

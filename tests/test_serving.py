@@ -1,0 +1,82 @@
+import numpy as np
+import pytest
+import yaml
+
+pytest.importorskip("torch")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from engineguard.api import create_app  # noqa: E402
+from engineguard.registry import build_bundle  # noqa: E402
+from engineguard.serving import Predictor  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def predictor(h5_path):
+    import torch
+
+    cfg = yaml.safe_load(open("configs/benchmark.yaml"))
+    cfg["data"]["every"] = 1               # synthetic flights are only 60 rows long
+    seq = dict(cfg["sequence"], length=20, epochs=1, windows_per_epoch=512, batch_size=64)
+    bundle = build_bundle(cfg, seq, "cnn", str(h5_path), 42, torch.device("cpu"), any_units=True,
+                          fit_units=(2, 5), calib_units=(10,))
+    return Predictor(bundle)
+
+
+@pytest.fixture
+def flight(predictor):
+    """A plausible flight: readings from the middle of each channel's allowed range."""
+    mid = np.array([np.mean(predictor.ranges[c]) for c in predictor.columns])
+    rng = np.random.default_rng(0)
+    return (mid + rng.normal(0, 0.01, (predictor.length + 10, len(mid)))).tolist()
+
+
+@pytest.fixture
+def client(predictor):
+    with TestClient(create_app(predictor, "test-version")) as c:
+        yield c
+
+
+def test_bundle_records_band_ranges_and_reference(predictor):
+    assert predictor.band > 0
+    assert set(predictor.ranges) == set(predictor.columns)
+    assert all(lo < hi for lo, hi in predictor.ranges.values())
+    assert {"test_rmse", "test_coverage", "git_commit", "data_sha256"} <= set(predictor.meta)
+    assert predictor.bundle["drift_reference"]
+
+
+def test_predict_returns_a_band_around_the_estimate(client, flight):
+    r = client.post("/predict", json={"engine_id": 7, "cycle": 12, "readings": flight})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["lower"] <= b["rul"] <= b["upper"] or b["lower"] == 0.0
+    assert b["upper"] - b["rul"] == pytest.approx(client.get("/model").json()["band_half_width"])
+    assert b["model_version"] == "test-version" and b["n_windows"] >= 1
+
+
+def test_out_of_range_sensor_is_a_422_that_names_the_channel(client, predictor, flight):
+    flight[0][1] = 1e9
+    r = client.post("/predict", json={"engine_id": 7, "cycle": 12, "readings": flight})
+    assert r.status_code == 422
+    assert predictor.columns[1] in r.json()["detail"]
+
+
+def test_too_few_readings_and_wrong_width_are_422(client, predictor, flight):
+    short = client.post("/predict", json={"engine_id": 1, "cycle": 1,
+                                          "readings": flight[:predictor.length - 1]})
+    assert short.status_code == 422 and "at least" in short.json()["detail"]
+    narrow = client.post("/predict", json={"engine_id": 1, "cycle": 1,
+                                           "readings": [row[:-1] for row in flight]})
+    assert narrow.status_code == 422
+
+
+def test_health_model_and_metrics(client, flight):
+    assert client.get("/health").json() == {"status": "ok", "model_version": "test-version"}
+    info = client.get("/model").json()
+    assert info["columns"] and info["window_length"] == 20 and info["confidence"] == 0.9
+    client.post("/predict", json={"engine_id": 1, "cycle": 1, "readings": flight})
+    client.post("/predict", json={"engine_id": 1, "cycle": 1, "readings": []})
+    text = client.get("/metrics").text
+    assert "engineguard_predict_requests_total 1" in text
+    assert "engineguard_predict_rejected_total 1" in text

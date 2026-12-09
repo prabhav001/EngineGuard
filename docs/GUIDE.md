@@ -229,7 +229,41 @@ fell back to the ordinary interval, which is why the results looked identical. W
 because two methods matched to the last digit, which is a sign something isn't doing what its
 name says.
 
-## 9. Running it
+## 9. Serving the model: registry and API (`registry.py`, `serving.py`, `api.py`)
+
+Training a model is half the job. Something has to **serve** it: take a request, return a
+prediction. This is "MLOps".
+
+**The bundle.** After training, we save one file (`artifacts/champion.pt`) that holds everything
+needed to answer a request: the network's weights, the scaler, the width of the 90% band, and the
+ranges each sensor had in training. One file means the API can't accidentally use model A's
+weights with model B's band.
+
+**MLflow registry.** MLflow is a tool that records every training run (settings, metrics, the
+code version, a fingerprint of the data) and keeps a catalogue of models. We register ours as
+`engineguard-rul`. A model version can carry an **alias**, a movable label. The alias
+`champion` means "the one being served". Promoting a new model is moving the label to it, and
+rolling back is moving it back, with no code change.
+
+**The API** (FastAPI) has four endpoints:
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /predict` | You send one flight's readings; you get the RUL and a 90% band. |
+| `GET /health` | Is it running, and which model version is loaded? |
+| `GET /model` | What the champion scored when it was built, and the input columns it expects. |
+| `GET /metrics` | Counters (requests, rejections, time spent) for a monitoring system. |
+
+**Input checks.** A request with a sensor value far outside what the model saw in training gets a
+clear error (HTTP 422) naming the sensor, not a made-up number. Wrong number of values or too
+few readings are rejected the same way. A model asked about data unlike its training data should
+say so.
+
+**Same code in serving and training.** `Predictor.predict` builds windows with the same function
+the benchmark uses. If serving had its own copy, small differences could make the live model
+behave differently from the one we measured.
+
+## 10. Running it
 
 ```bash
 python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
@@ -238,6 +272,8 @@ python -m engineguard.benchmark --models cnn transformer --seeds 1 --epochs 2   
 python -m engineguard.compare results/baselines results/deep --out results/combined
 python -m engineguard.conformal --model cnn        # 90% intervals, 15 calibration pairs
 python -m engineguard.plots results/conformal      # fan plots into docs/figures
+python -m engineguard.registry --model cnn         # train, calibrate, register @champion
+uvicorn engineguard.api:app --port 8000            # serve the champion
 ```
 
 Results go to `results/` (or `--out`). Only the small summary tables are committed to git.
@@ -257,6 +293,8 @@ Results go to `results/` (or `--out`). Only the small summary tables are committ
 - **Feature**: one input column the model uses.
 - **Leakage**: the model gets information it wouldn't have in real use, so scores look too good.
 - **Overfitting**: memorising the training data's noise, then doing badly on new data.
+- **Alias** (MLflow): a movable label on a model version, such as `champion`.
+- **Bundle**: the single file holding a model and everything it needs to answer requests.
 - **Regression**: predicting a number.
 - **Residual**: measured minus expected.
 - **Seed**: a starting number that makes random choices repeatable.
