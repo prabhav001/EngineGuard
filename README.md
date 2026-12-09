@@ -199,6 +199,13 @@ Not verified: the `docker compose` flow itself has never been run in containers 
 with local processes), and the image size (the build guide targets under 1 GB) is printed in the
 CI log but not recorded here.
 
+## Demo
+
+`streamlit run demo/app.py` replays a held-out engine flight by flight: predicted RUL, 90% band,
+the true value and a drift flag, with a table of band coverage and drift per engine computed
+live. It is built and tested locally; it is **not deployed yet**. `demo/README.md` has the steps
+to put it on a Hugging Face Space once there is an account to publish it under.
+
 ## What did not work
 
 Kept here on purpose: each of these changed what the project claims.

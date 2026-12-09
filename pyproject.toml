@@ -25,6 +25,7 @@ dependencies = [
 deep = ["torch>=2.2"]
 dev = ["pytest>=8", "ruff>=0.5", "httpx>=0.27"]
 plots = ["matplotlib>=3.8"]
+demo = ["streamlit>=1.40", "matplotlib>=3.8"]
 
 [build-system]
 requires = ["hatchling"]

@@ -329,6 +329,25 @@ in `.github/workflows/ci.yml`, and `registry --from-bundle`.
 A public demo. It needs a hosting account and a place to deploy, which is your decision; see the
 README.
 
+## 2026-12-09: the demo (Step 4.7, built, not deployed)
+
+Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/build_space.py`,
+`demo/requirements.txt`, `demo/README.md`.
+
+- **Runs the same `Predictor` and `DriftMonitor` as the API**, in-process, so the page shows real
+  model behaviour. The hosted app does not call the API container, which keeps it a single
+  free-tier service.
+- **It ships a 6.7 MB replay file** of every flight of the three test engines (NASA's public
+  simulation data) and the 0.2 MB champion bundle, so it needs neither the 2 GB data file nor an
+  MLflow server.
+- **The page computes coverage and drift per engine live** from this champion. They differ from
+  the 15-pair study (for example engine 11 is covered 88% by this one champion against 82%
+  averaged over pairs), because one champion has one calibration pair.
+- **Tested** with Streamlit's headless test harness on all three engines, from the repo and from
+  the assembled Space folder (which imports its own copy of the code).
+- **Not deployed.** Publishing needs an account and a token that only the owner should
+  authorise; `demo/README.md` gives the commands to run under that account.
+
 ### Still undecided
 
 - Whether to test the engine-15 explanation above, or move on.
