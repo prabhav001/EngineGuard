@@ -23,6 +23,7 @@ import yaml
 from engineguard.benchmark import Split, load, run_deep
 from engineguard.conformal import CONFIDENCE, split_conformal
 from engineguard.data import file_sha256
+from engineguard.drift import calibrate_threshold
 from engineguard.evaluate import nasa_score, rmse
 from engineguard.train import DEV_UNITS, TEST_UNITS, git_commit, set_seed
 
@@ -68,6 +69,7 @@ def build_bundle(cfg: dict, seq_cfg: dict, name: str, path: str, seed: int, devi
         "band": band, "confidence": CONFIDENCE,
         "ranges": sensor_ranges(fit_df, cols),
         "drift_reference": drift_reference(fit_df, w_cols, n_ref),
+        "drift_threshold": calibrate_threshold(dev, w_cols, n_ref),
         "meta": {
             "model": name, "seed": seed, "fit_units": list(fit_units),
             "calib_units": list(calib_units), "git_commit": git_commit(),

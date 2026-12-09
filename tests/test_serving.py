@@ -80,3 +80,14 @@ def test_health_model_and_metrics(client, flight):
     text = client.get("/metrics").text
     assert "engineguard_predict_requests_total 1" in text
     assert "engineguard_predict_rejected_total 1" in text
+
+
+def test_predict_reports_drift_status_and_counts_a_repeated_flight_once(client, predictor, flight):
+    first = client.post("/predict", json={"engine_id": 3, "cycle": 1, "readings": flight}).json()
+    assert first["drift"]["flights_seen"] == 1 and first["drift"]["flag"] is False
+    assert first["drift"]["max_psi"] is None and first["drift"]["threshold"] > 0
+    again = client.post("/predict", json={"engine_id": 3, "cycle": 1, "readings": flight}).json()
+    assert again["drift"]["flights_seen"] == 1
+    nxt = client.post("/predict", json={"engine_id": 3, "cycle": 2, "readings": flight}).json()
+    assert nxt["drift"]["flights_seen"] == 2
+    assert "engineguard_drift_alerts_total" in client.get("/metrics").text

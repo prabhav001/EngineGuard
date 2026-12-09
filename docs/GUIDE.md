@@ -263,7 +263,43 @@ say so.
 the benchmark uses. If serving had its own copy, small differences could make the live model
 behave differently from the one we measured.
 
-## 10. Running it
+## 10. Drift monitoring (`drift.py`)
+
+A model is trained on flights that looked a certain way. If the flights it later receives look
+different (higher altitude, different throttle patterns), its predictions become less trustworthy
+even if nothing is "broken". **Drift monitoring** checks the inputs for that.
+
+**The idea.** Keep the training engines' per-flight averages of each flight condition
+(altitude, Mach, throttle, inlet temperature) as the **reference**. For each engine in service,
+compare its recent flights with the reference, one condition at a time.
+
+**PSI (population stability index)** measures the comparison. Cut the reference values into
+equal-sized bins and count how the new flights spread over those bins. If they spread the same
+way, PSI is near 0; the more different the spread, the bigger it gets. A **KS test** (a
+standard statistical test of "do these two samples come from the same distribution?") is
+reported next to it.
+
+**A mistake worth learning from.** Our first version used the textbook recipe (10 bins, tiny
+smoothing). Every engine, including ordinary ones, was flagged on 100% of flights. The cause:
+PSI is designed for thousands of rows, and we score an engine from 15 to 30 flights. With few
+samples some bins are empty, and an empty bin adds a large penalty. We checked by simulation:
+data drawn from *exactly the same distribution* scored a median PSI of 2.5 at 10 flights. The
+monitor was measuring its own noise. The fix: 5 bins, a small pseudo-count so empty bins don't
+dominate, and waiting for 15 flights. Same-distribution data now scores about 0.3.
+
+**Setting the alarm line without peeking at the test engines.** The textbook "0.2" doesn't suit
+this setup. We replay each development engine against a reference built from the *other*
+development engines (so every alarm is a false alarm) and take the 95th percentile of the
+scores: **0.415**. Test engines play no part in it.
+
+**What the API does.** Every `/predict` response carries a `drift` block (alarm on or off,
+the strongest PSI, how many flights the engine has sent, which conditions drifted). `/metrics`
+counts alarms. A flight sent twice is counted once.
+
+**Drift is a warning, not a verdict.** It says the inputs look unusual, not that the prediction
+is wrong. See `docs/DECISIONS.md` for what we found when we compared the two.
+
+## 11. Running it
 
 ```bash
 python -m engineguard.benchmark --config configs/benchmark.yaml            # cross-validation
@@ -274,6 +310,7 @@ python -m engineguard.conformal --model cnn        # 90% intervals, 15 calibrati
 python -m engineguard.plots results/conformal      # fan plots into docs/figures
 python -m engineguard.registry --model cnn         # train, calibrate, register @champion
 uvicorn engineguard.api:app --port 8000            # serve the champion
+python -m engineguard.drift                        # replay engines through the drift monitor
 ```
 
 Results go to `results/` (or `--out`). Only the small summary tables are committed to git.
@@ -289,12 +326,14 @@ Results go to `results/` (or `--out`). Only the small summary tables are committ
 - **Coverage**: the share of true values that fall inside the predicted interval.
 - **Bootstrap**: re-sampling your data many times to see how much a score would vary.
 - **Cross-validation**: rotating which part of the data is held out, to compare models fairly.
+- **Drift**: the inputs a model receives no longer look like the ones it was trained on.
 - **Epoch**: one pass of training over the chosen examples.
 - **Feature**: one input column the model uses.
 - **Leakage**: the model gets information it wouldn't have in real use, so scores look too good.
 - **Overfitting**: memorising the training data's noise, then doing badly on new data.
 - **Alias** (MLflow): a movable label on a model version, such as `champion`.
 - **Bundle**: the single file holding a model and everything it needs to answer requests.
+- **PSI** (population stability index): a score of how differently two sets of values spread.
 - **Regression**: predicting a number.
 - **Residual**: measured minus expected.
 - **Seed**: a starting number that makes random choices repeatable.

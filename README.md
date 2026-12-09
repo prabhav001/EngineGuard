@@ -123,6 +123,23 @@ on 2, repeated over all 15 pairs, scored on test engines 11, 14, 15. Tables in
 - Grouping by predicted RUL makes the band adaptive (6 cycles near failure, 29 early) but
   coverage falls under the target. Details in `docs/DECISIONS.md`.
 
+## Serving and drift monitoring
+
+`python -m engineguard.registry` trains the `cnn`, calibrates its 90% band on two engines and
+registers it as `engineguard-rul` with the alias `champion` in MLflow. `uvicorn
+engineguard.api:app` serves that alias: `POST /predict` (RUL, 90% band, drift status),
+`GET /health`, `GET /model`, `GET /metrics`. Readings outside the training range get a 422.
+
+Drift is checked per engine with PSI on the four flight conditions, with an alarm line
+calibrated on development engines only. On the test engines it fires on 14 and 15 (flight
+classes 1 and 2) and stays quiet on 11 (class 3, like training), yet the interval coverage
+is *worst* on 11:
+
+![Drift versus coverage per test engine](docs/figures/drift_vs_coverage.png)
+
+Drift says the inputs look unusual; it did not predict where the intervals fail. Details and a
+mistake we caught along the way are in `docs/DECISIONS.md`.
+
 ## Layout
 
 ```text

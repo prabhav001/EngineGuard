@@ -165,7 +165,7 @@ By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8%
 ### What was built
 
 - `registry.py` trains the serving model, calibrates its band, writes one bundle file and
-  registers it in MLflow as `engineguard-rul` with the alias `champion` (now version 1).
+  registers it in MLflow as `engineguard-rul` with the alias `champion` (now version 2; see below).
 - `serving.py` (the predictor) and `api.py` (FastAPI: `/predict`, `/health`, `/model`,
   `/metrics`). Tests: `tests/test_serving.py`.
 - Checked live: the real server loaded `engineguard-rul@champion`, and four real test flights
@@ -190,7 +190,58 @@ By true RUL for `cnn_split`: 100% when RUL is 0 to 20, 95.8% for 20 to 40, 80.8%
 
 ### Not done yet in Step 4
 
-Drift monitoring, gated retraining, Docker files, extra CI checks, and a public demo.
+Gated retraining, Docker files, extra CI checks, and a public demo.
+
+## 2026-12-09: Step 4 (part 2), drift monitoring
+
+Code: `src/engineguard/drift.py`; replay table in `results/drift/`; chart
+`docs/figures/drift_vs_coverage.png`. The API now returns a `drift` block with every prediction.
+
+### A first result that was wrong, and how we found out
+
+The first replay flagged **every** engine on **100%** of flights, including two development
+engines of the same flight class as training. We first blamed the engines ("they fly different
+routes"). Two failing unit tests made us check the monitor instead. Simulating data from the
+*same* distribution showed the first PSI version scored a median of **2.49** at 10 flights, so
+it was measuring small-sample noise. The threshold of 3.07 we had calibrated from it was noise
+too. None of those numbers were committed.
+
+Fix: 5 bins instead of 10, a +0.5 pseudo-count per bin, and scoring from 15 flights (not 10).
+Ordinary data now scores a median of about 0.3 and a 95th percentile of about 0.5 at 15 to 20
+flights. The alarm line was re-calibrated on development engines only: **0.415**.
+
+### Results (replay in cycle order, window of the last 30 flights)
+
+| Engine | Role | Flight class | Share of flights flagged | Median max PSI |
+| --- | --- | --- | --- | --- |
+| 11 | test | 3 | 0% | 0.25 |
+| 14 | test | 1 | 100% (from flight 15) | 3.03 |
+| 15 | test | 2 | 100% (from flight 15) | 1.59 |
+| 18 | held-out dev (control) | 3 | 23% | 0.37 |
+| 20 | held-out dev (control) | 3 | 12% | 0.19 |
+
+- **The flag fires on the two engines whose flight class differs from training (14, 15) and stays
+  quiet on engine 11 (same class).** That is the built-in shift in this dataset, detected.
+- **The controls false-alarm 12% to 23% of the time**, above the 5% we calibrated for. The
+  reference used for the controls has 4 engines, not the 5 used when calibrating, which
+  likely makes it a poorer match. A threshold tuned on 6 engines is rough.
+
+### The finding that complicates the story
+
+Drift and interval coverage point in **opposite** directions. The engines that drift (14 and
+15) are covered well by the 90% band (94% and 99.8%). The engine that does not drift (11) is the
+one with the worst coverage (82%). So here, **drift did not predict where the intervals fail**:
+the intervals fail where the model's errors are large (engine 11 has the largest error), not
+where the inputs look unusual. The guide expected the two to line up; they don't. A drift alarm is
+still a reasonable "check this engine" signal, but it would not have warned us about engine 11.
+
+### Other decisions
+
+- **The champion was rebuilt as version 2** because the drift threshold lives in the bundle.
+  It is the same recipe and seed, but GPU training isn't bit-for-bit repeatable: test RMSE
+  5.732 (v1: 5.730), test coverage 95.9% on 172 flights (v1: 95.3%).
+- **Per-engine state lives in the API process's memory.** A restart forgets each engine's recent
+  flights. Fine for this project; a real service would store them.
 
 ### Still undecided
 

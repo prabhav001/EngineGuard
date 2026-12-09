@@ -23,6 +23,7 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from engineguard.drift import PSI_THRESHOLD, DriftMonitor
 from engineguard.serving import InputError, Predictor
 
 DEFAULT_URI = "models:/engineguard-rul@champion"
@@ -36,6 +37,15 @@ class PredictRequest(BaseModel):
                     "in the order GET /model lists under `columns`")
 
 
+class DriftInfo(BaseModel):
+    flag: bool = Field(description="true when this engine's recent flights look unlike training")
+    max_psi: float | None = Field(description="strongest PSI over the flight conditions; null "
+                                              "until enough flights have been seen")
+    flights_seen: int
+    drifted: list[str] = Field(description="the flight conditions over the threshold")
+    threshold: float
+
+
 class PredictResponse(BaseModel):
     engine_id: int
     cycle: int
@@ -45,6 +55,7 @@ class PredictResponse(BaseModel):
     confidence: float
     n_windows: int
     model_version: str
+    drift: DriftInfo
 
 
 class Metrics:
@@ -54,6 +65,7 @@ class Metrics:
         self.lock = threading.Lock()
         self.requests = 0
         self.rejected = 0
+        self.drift_alerts = 0
         self.latency_sum = 0.0
 
     def render(self) -> str:
@@ -63,6 +75,8 @@ class Metrics:
                 f"engineguard_predict_requests_total {self.requests}\n"
                 "# TYPE engineguard_predict_rejected_total counter\n"
                 f"engineguard_predict_rejected_total {self.rejected}\n"
+                "# TYPE engineguard_drift_alerts_total counter\n"
+                f"engineguard_drift_alerts_total {self.drift_alerts}\n"
                 "# TYPE engineguard_predict_latency_seconds_sum counter\n"
                 f"engineguard_predict_latency_seconds_sum {self.latency_sum:.6f}\n")
 
@@ -92,6 +106,10 @@ def create_app(predictor: Predictor | None = None, version: str = "injected") ->
     async def lifespan(app: FastAPI):
         app.state.predictor, app.state.version = (
             (predictor, version) if predictor is not None else load_predictor())
+        b = app.state.predictor.bundle
+        app.state.threshold = float(b.get("drift_threshold", PSI_THRESHOLD))
+        app.state.drift = DriftMonitor(b["drift_reference"], threshold=app.state.threshold)
+        app.state.seen = set()   # (engine, cycle) pairs already counted by the drift monitor
         yield
 
     app = FastAPI(title="EngineGuard", version="0.1.0", lifespan=lifespan)
@@ -119,12 +137,25 @@ def create_app(predictor: Predictor | None = None, version: str = "injected") ->
             with m.lock:
                 m.rejected += 1
             raise HTTPException(status_code=422, detail=str(e)) from None
+        mon: DriftMonitor = request.app.state.drift
+        key = (req.engine_id, req.cycle)
         with m.lock:
+            if key in request.app.state.seen:   # a repeated flight must not count twice
+                status = mon.status(req.engine_id)
+            else:
+                request.app.state.seen.add(key)
+                readings = dict(zip(p.columns, np.asarray(req.readings).mean(axis=0),
+                                    strict=True))
+                status = mon.update(req.engine_id, {c: readings[c] for c in mon.columns})
+                m.drift_alerts += int(status["flag"])
             m.requests += 1
             m.latency_sum += time.perf_counter() - t0
+        drift = DriftInfo(threshold=request.app.state.threshold,
+                          **{k: status[k] for k in ("flag", "max_psi", "flights_seen",
+                                                    "drifted")})
         return PredictResponse(engine_id=req.engine_id, cycle=req.cycle,
                                confidence=p.confidence,
-                               model_version=request.app.state.version, **out)
+                               model_version=request.app.state.version, drift=drift, **out)
 
     @app.get("/metrics")
     def metrics(request: Request):
