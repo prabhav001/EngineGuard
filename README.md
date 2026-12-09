@@ -4,7 +4,7 @@ Remaining-useful-life (RUL) prediction for turbofan engines on NASA's N-CMAPSS D
 prediction comes with a calibrated 90% interval and is served from a monitored, gated-retraining
 API.
 
-> **Status:** Steps 1 and 2 of 5 are coded. Data pipeline, validation, condition-corrected
+> **Status:** Steps 1 and 2 of 5 are done. Data pipeline, validation, condition-corrected
 > features and evaluation harness (Step 1); a benchmark of nine models under one protocol
 > (Step 2). Next: conformal intervals (MAPIE) on the winning model, then the MLOps layer
 > (MLflow registry, FastAPI, Docker, drift monitoring).
@@ -77,14 +77,29 @@ python -m engineguard.train --data data/synthetic.h5 --any-units --no-mlflow --f
 
 ## Results
 
-_Filled in after running on the real data (`results/summary_test.md`)._
+Nine models, 3 seeds each. CV is leave-one-engine-out on the 6 development engines; test is
+engines 11, 14, 15, scored once. Full tables: `results/combined/`.
 
 | Model | CV RMSE (cycles) | Test RMSE (95% CI) | Gap to best (95% CI) | Test NASA score |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| transformer | 6.48 | 5.14 (2.39 to 7.89) | best | 93 |
+| dilated_glu | 6.32 | 5.20 (2.36 to 7.77) | -0.11 to +0.35 | 93 |
+| cnn | 6.28 | 5.25 (2.45 to 7.80) | -0.09 to +0.41 | 95 |
+| mlp | 6.26 | 5.25 (2.81 to 7.74) | -0.14 to +0.42 | 97 |
+| bilstm | 6.27 | 5.30 (2.32 to 7.94) | -0.07 to +0.45 | 96 |
+| lightgbm | 6.12 | 8.32 (5.40 to 10.40) | +0.93 to +8.01 | 209 |
+| cnn_residual | 5.75 | 8.74 (5.16 to 11.03) | +0.95 to +8.64 | 234 |
+| cycle_only | 10.77 | 9.77 (2.08 to 15.77) | -2.13 to +7.88 | 274 |
+| ridge | 11.39 | 10.13 (9.52 to 11.45) | +3.57 to +7.22 | 254 |
+
+- The top five are statistically tied: every gap interval includes 0.
+- `lightgbm` and `cnn_residual` use the condition-corrected features and both fail on
+  engine 15 (RMSE 10.4 and 11.0, against about 2.4 for the raw-window models).
+- `cnn_residual` was best in CV and second worst on test, so CV rank alone is not a safe
+  guide. Three test engines is a small sample, hence the wide intervals.
 
 Published DS02 results use different windowing, sampling and RMSE units, so they are listed
-separately with each paper's protocol rather than mixed into this table.
+separately with each paper's protocol (`docs/LITERATURE.md`) rather than mixed into this table.
 
 ## Layout
 

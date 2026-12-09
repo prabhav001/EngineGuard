@@ -80,10 +80,39 @@ How to read it:
 - **Practice and exam scores differ for every model** (about 6.3 vs 5.2 for the top group). The
   test engines may just be easier. Three engines is a small sample.
 
+### Update: baselines on the test engines, and the combined table
+
+The three simple baselines had been scored only in cross-validation. We ran them on the test
+engines (about 8 seconds) and merged everything with the new `engineguard/compare.py`, which
+scores all nine models together. That makes "gap to best" a gap against the best of all nine.
+Their CV predictions weren't saved here, so we reran the baseline CV (seconds); the numbers
+matched the committed ones apart from `lightgbm` moving from 6.126 to 6.116.
+
+What changed in our understanding:
+
+- **`lightgbm` looked competitive in CV (6.12) but is clearly worse on test (8.32).** Its gap to
+  the best model is +0.93 to +8.01, which excludes 0, so this one *is* a real difference.
+- **Two models fail on engine 15, and both use the condition-corrected features:** `lightgbm`
+  (10.4) and `cnn_residual` (11.0), against about 2.4 for the raw-window models. That pattern
+  supports the earlier guess that the corrected features don't carry over to engine 15, but it
+  is still a guess: we haven't tested it. A direct test is to run the raw-window CNN and the
+  residual CNN on engine 15 alone and look at where the errors come from.
+- **`cycle_only` scores 2.08 on engine 14**, better than every sensor model there. One engine's
+  number can flatter a model, so always read the per-engine table.
+
+### Decision: which model goes on to the next step
+
+The build guide says: if the top models are tied, pick the simplest. Five are tied. We pick
+**`cnn`**: it has the fewest parameters of the tied group (54,561 against 108,737 to 263,681),
+predicts in 0.09 ms, and is the model family the dataset's own paper benchmarked. `mlp` is
+faster (0.04 ms) but ignores the order of readings and has five times the parameters. This is a
+judgement call and is easy to change, since the interval code in the next step wraps any model.
+
+### Published results
+
+Checked against the THGNN paper: see `docs/LITERATURE.md`. Short version: the numbers we had
+were right, but the paper doesn't give enough protocol detail for a head-to-head comparison.
+
 ### Still undecided
 
-- **Which model gets the next step** (confidence intervals around each prediction). The tied
-  group makes the choice open. Cost can break the tie: `mlp` makes a prediction in 0.04 ms and
-  `cnn` in 0.09 ms, against 0.9 ms for `dilated_glu`.
-- **A combined test table** with the baselines next to the deep models, so the full comparison
-  is in one place.
+- Whether to test the engine-15 explanation above, or move on.
