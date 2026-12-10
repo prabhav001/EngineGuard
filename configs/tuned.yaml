@@ -1,0 +1,58 @@
+# The winners of the Optuna search (results/tuning/), same protocol as benchmark.yaml.
+# Frozen before they were ever scored on the test engines.
+data:
+  path: data/N-CMAPSS_DS02-006.h5
+  every: 10            # keep every 10th second (1 Hz -> 0.1 Hz)
+features:              # Step 1 features (tabular models, residual inputs)
+  n_ref: 10
+  window: 5
+target:
+  clip: null
+cv:                    # leave-one-engine-out: train on five engines, score the sixth.
+  folds: loeo          # or a list of engine groups, e.g. [[2, 5], [10, 16], [18, 20]]
+seed: 42
+seeds: 3               # every model is trained with seeds 42, 43, 44
+sequence:              # shared by all deep models
+  length: 50           # readings per window (50 x 10 s = about 8 minutes of flight)
+  train_stride: 1      # every window end is in the training pool
+  eval_stride: 5
+  windows_per_epoch: 100000
+  epochs: 20
+  batch_size: 256
+  lr: 0.001
+  weight_decay: 0.0001
+  device: auto         # cuda, then mps, then cpu
+models:
+  lightgbm_tuned:
+    family: tabular
+    kind: lightgbm
+    params:
+      num_leaves: 12
+      learning_rate: 0.015456918884036773
+      n_estimators: 629
+      min_child_samples: 5
+      subsample: 0.6166117078670103
+      subsample_freq: 1
+      colsample_bytree: 0.5320959493250913
+      reg_lambda: 0.48768578856116
+  cnn_tuned:
+    family: deep
+    arch: cnn
+    lr: 0.000388497924621691
+    weight_decay: 1.30865872012859e-05
+    filters: 8
+    kernel: 3
+    layers: 3
+    fc: 100
+    dropout: 0.37205460942235374
+  transformer_tuned:
+    family: deep
+    arch: transformer
+    lr: 0.0007753341933910692
+    weight_decay: 0.00033087958067820925
+    d_model: 32
+    heads: 4
+    layers: 2
+    dropout: 0.1372514515145758
+mlflow:
+  experiment: engineguard
