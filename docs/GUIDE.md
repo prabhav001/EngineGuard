@@ -172,6 +172,21 @@ on a CPU), because a model that is slightly more accurate but 10x slower may not
 **Provenance.** Each `summary_*.md` records the git commit, a fingerprint of the data (SHA-256)
 and the hardware, so a result can be traced to the code and data that produced it.
 
+### Hyperparameter tuning (`tune.py`)
+
+Training learns the model's *weights*. *Hyperparameters* are the choices made before that: number
+of layers, learning rate, and so on. Tuning means trying many combinations and keeping the best.
+
+- `suggest()` lists, for each model, which settings may vary and over what range.
+- Each *trial* picks one combination and scores it with cross-validation.
+- Optuna uses earlier trials to guess which combinations are worth trying next, and stops
+  (*prunes*) a trial early if it is clearly behind.
+- Progress is saved in `results/tuning/optuna.db`, so a stopped search can be resumed.
+
+The catch: the best of 60 tries is partly luck. So the winner is re-trained with three seeds and
+then checked on engines the search never saw. Here the improvement disappeared into the noise,
+which is a normal and useful thing to find out.
+
 ## 7. Reading the results
 
 See `results/deep/summary_test.md` and `docs/DECISIONS.md` for the actual numbers and what they

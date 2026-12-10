@@ -135,6 +135,20 @@ engines 11, 14, 15, scored once. Full tables: `results/combined/`.
 Published DS02 results use different windowing, sampling and RMSE units, so they are listed
 separately with each paper's protocol (`docs/LITERATURE.md`) rather than mixed into this table.
 
+## Did hyperparameter tuning help?
+
+Not measurably. Optuna ran 60 trials each for LightGBM, the CNN and the transformer, using
+cross-validation only; the winners were frozen and then scored once on the test engines.
+
+| Model | CV: before → after | CV gap, 95% CI | Test: before → after | Test gap, 95% CI |
+| --- | --- | --- | --- | --- |
+| LightGBM | 6.12 → 5.97 | -0.28 to -0.05 | 8.32 → 8.28 | -0.26 to +0.25 |
+| cnn | 6.28 → 6.21 | -0.38 to +0.27 | 5.25 → 5.12 | -0.26 to +0.07 |
+| transformer | 6.48 → 6.41 | -0.29 to +0.11 | 5.14 → 5.27 | -0.07 to +0.31 |
+
+Every test-engine interval includes zero. The tuned deep models are smaller (the transformer has
+about a quarter of the parameters) at the same accuracy. Details in `docs/DECISIONS.md`.
+
 ## Prediction intervals
 
 90% conformal intervals (MAPIE) around the `cnn`, fitted on 4 development engines and calibrated

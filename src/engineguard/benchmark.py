@@ -365,7 +365,7 @@ def main(argv=None) -> pd.DataFrame:
     rows += ["| " + " | ".join([m, *(f"{v:.2f}" for v in r)]) + " |"
              for m, r in zip(engines.index, engines.to_numpy(), strict=True)]
     md += "\nCycle RMSE per engine (mean over seeds):\n\n" + "\n".join(rows) + "\n"
-    (out / f"summary_{stage}.md").write_text(md)
+    (out / f"summary_{stage}.md").write_text(md, encoding="utf-8")
     print("\n" + md)
 
     if not args.no_mlflow:

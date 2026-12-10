@@ -352,6 +352,48 @@ Files: `demo/app.py` (Streamlit), `demo/make_demo_data.py`, `demo/requirements.t
   The free route that fits is Streamlit Community Cloud, deployed from GitHub in the browser
   (steps in `demo/README.md`).
 
+## 2026-12-10: hyperparameter tuning
+
+**The idea.** A *hyperparameter* is a setting you choose before training, such as how many filters
+a CNN has or how fast it learns. The first benchmark used sensible hand-picked values. Here a
+program (Optuna) tried 60 different settings for each of three models and kept the best.
+
+**Rules we fixed before starting**
+
+- Only cross-validation on the six development engines was used to choose settings.
+- The same budget (60 trials) for each model: LightGBM, cnn and transformer, the three most
+  different kinds.
+- The winners were committed to `configs/tuned.yaml` *before* they saw the test engines, then
+  scored there once, with 3 seeds.
+
+**Result** (cycle RMSE, lower is better; a negative gap means tuning helped)
+
+| Model | CV: before → after | CV gap, 95% CI | Test: before → after | Test gap, 95% CI |
+| --- | --- | --- | --- | --- |
+| LightGBM | 6.12 → 5.97 | -0.28 to -0.05 | 8.32 → 8.28 | -0.26 to +0.25 |
+| cnn | 6.28 → 6.21 | -0.38 to +0.27 | 5.25 → 5.12 | -0.26 to +0.07 |
+| transformer | 6.48 → 6.41 | -0.29 to +0.11 | 5.14 → 5.27 | -0.07 to +0.31 |
+
+**How to read it.** The interval is the range the true gap plausibly lies in. If it includes
+zero, we cannot tell the tuned model from the untuned one.
+
+- **On the test engines, tuning made no measurable difference** to any of the three models.
+- **The one gain that excludes zero, LightGBM in cross-validation, is not trustworthy on its
+  own.** Those are the same engines the search used to pick the settings, so the score is
+  flattered. It did not show up on the test engines.
+- **The search's best scores were optimistic**, as expected: 5.89, 6.16 and 6.35 with one seed,
+  against 5.97, 6.21 and 6.41 when re-run with three. (Picking the luckiest of 60 tries does
+  that.)
+- **One real side benefit: smaller models.** The tuned transformer has 28,769 parameters against
+  108,737, and the tuned cnn 41,041 against 54,561, at the same accuracy.
+
+**Decision.** The champion model stays as it is: there is no evidence a tuned one is better. What
+limits accuracy here is more likely the data (six training engines, all of one flight class) than
+the settings.
+
+Files: `src/engineguard/tune.py`, `configs/tuned.yaml`, `results/tuning/`, `results/tuned/`,
+`results/combined_tuned/`.
+
 ### Still undecided
 
 - Whether to test the engine-15 explanation above, or move on.
