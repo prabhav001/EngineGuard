@@ -43,6 +43,8 @@ and a `/health` check) is green, so you can mention it.*
   and 15, but coverage was worst on engine 11 (see the chart in the README).
 - **Do not say the best model is the transformer.** Five models are statistically tied.
 - **Do not say it beats published results.** The protocols differ (`docs/LITERATURE.md`).
+- **Do not say tuning improved accuracy.** On the test engines every tuned-versus-untuned
+  interval included zero.
 - **Do not say the Docker image is under 1 GB** until you have read its size from the CI log
   ("Show the image size") and it is.
 - **Do not say `docker compose up` was tested in containers.** Its logic was simulated; CI tests
@@ -82,6 +84,14 @@ model, not how unusual its inputs look) is a hypothesis we did not test.
 Early-life errors are larger. A fixed band covered 100% when RUL was 0 to 20 but 81% at 40 or
 more. Grouping by predicted RUL (Mondrian) evened that out, but overall coverage fell to 86.6%,
 so it is a trade-off, not a fix.
+
+**Did hyperparameter tuning help?**
+Not measurably. I ran 60 Optuna trials each for LightGBM, the CNN and the transformer, chose
+settings by cross-validation only, froze them, then scored the test engines once. LightGBM
+improved in cross-validation (6.12 to 5.97) but not on test (8.32 to 8.28), and the CNN's
+5.25 to 5.12 had an interval that included zero. The useful by-product was smaller models: the
+transformer went from about 109k to 29k parameters at the same accuracy.
+(`results/combined_tuned/`, `docs/DECISIONS.md`)
 
 **What went wrong during the project?** (Interviewers value this one.)
 Three real examples:
